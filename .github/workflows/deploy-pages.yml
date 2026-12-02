@@ -2,10 +2,12 @@ name: Deploy web (GitHub Pages)
 
 # Continuous deployment of the web build to GitHub Pages.
 #
-# NOTE ON PATHS: the app references assets at the domain root (e.g. /logo-white.png,
-# /favicon.svg) from client-side React, so it must be served from the root of a
-# domain — a *custom domain* or a *user/org* Pages site (https://<user>.github.io).
-# A project subpath (https://<user>.github.io/<repo>/) would 404 those assets.
+# NOTE ON PATHS: the build's base path follows where Pages actually serves the site.
+# `actions/configure-pages` reports it (`base_path`): "/<repo>" on the project site
+# (https://<org>.github.io/<repo>/) and "" once a custom domain is set in Settings ->
+# Pages, where the site moves to the domain's root. Hard-coding "/<repo>/" would 404
+# every asset the day a custom domain is added. No CNAME file is needed: a workflow
+# deploy ignores it, the domain lives in the repository's Pages settings.
 #
 # Backend URLs are read at BUILD time from repository Variables (Settings ->
 # Secrets and variables -> Actions -> Variables). Leave them unset to ship the
@@ -41,12 +43,19 @@ jobs:
 
       - run: npm ci
 
+      # Before the build, because the build needs to know where the site is served.
+      - id: pages
+        uses: actions/configure-pages@v6
+        with:
+          # Auto-create the Pages site on first run instead of failing with
+          # "Get Pages site failed / Not Found" when Pages was never enabled.
+          enablement: true
+
       - name: Build
         run: npm run build
         env:
-          # Project Pages site serves under /<repo>/, so build with that base so
-          # generated assets resolve instead of 404-ing at the domain root.
-          PAGES_BASE: /${{ github.event.repository.name }}/
+          # "/<repo>/" on the project site, "/" on a custom domain (see the note above).
+          PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
           PUBLIC_COSMOS_GATEWAY_URL: ${{ vars.PUBLIC_COSMOS_GATEWAY_URL }}
           PUBLIC_COSMOS_GATEWAY_ENTRY: ${{ vars.PUBLIC_COSMOS_GATEWAY_ENTRY }}
           # Compiled-in fallbacks for the shared public key. Unset is the normal case:
@@ -56,12 +65,6 @@ jobs:
           PUBLIC_COSMOS_PUBLIC_KEY_PROD: ${{ vars.PUBLIC_COSMOS_PUBLIC_KEY_PROD }}
           PUBLIC_ELDORADO_CLIENT_ID: ${{ vars.PUBLIC_ELDORADO_CLIENT_ID }}
           PUBLIC_ELDORADO_REFERRAL_ID: ${{ vars.PUBLIC_ELDORADO_REFERRAL_ID }}
-
-      - uses: actions/configure-pages@v6
-        with:
-          # Auto-create the Pages site on first run instead of failing with
-          # "Get Pages site failed / Not Found" when Pages was never enabled.
-          enablement: true
 
       - uses: actions/upload-pages-artifact@v5
         with:
