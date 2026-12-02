@@ -108,9 +108,10 @@ export default defineConfig({
   output: 'static',
   // Public base path. Defaults to '/' so native (Capacitor) and extension builds
   // keep serving from the root, exactly as before. The GitHub Pages web build runs
-  // on a *project subpath* (https://<org>.github.io/<repo>/), so its workflow sets
-  // PAGES_BASE=/<repo>/ — Astro then prefixes every generated asset (/assets/*),
-  // page route and `import.meta.env.BASE_URL` reference with it, killing the 404s.
+  // on a *project subpath* (https://<org>.github.io/<repo>/) until the site is given
+  // a custom domain, so its workflow sets PAGES_BASE from what Pages reports
+  // ("/<repo>/", or "/" on a custom domain) — Astro then prefixes every generated
+  // asset (/assets/*), page route and `import.meta.env.BASE_URL` reference with it.
   base: process.env.PAGES_BASE || '/',
   // All build artifacts live under dist/ (web here, extensions in dist/extension*,
   // zips in dist/release) so builds never clutter the source root. outDir is dist/web
