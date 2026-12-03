@@ -2,6 +2,11 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.25.1] - 2026-12-03
+
+### Miscellaneous
+- Bump the minor-and-patch group with 5 updates (072b118)
+
 ## [1.25.0] - 2026-11-25
 
 ### Features
