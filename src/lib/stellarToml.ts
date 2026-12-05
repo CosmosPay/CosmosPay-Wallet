@@ -40,6 +40,8 @@ export interface TomlRecoveryServer {
 export interface StellarToml {
   webAuthEndpoint?: string;
   signingKey?: string;
+  /** SEP-7: the key a domain signs its `web+stellar:` links with (`src/lib/sep7Tx.ts`). */
+  uriRequestSigningKey?: string;
   networkPassphrase?: string;
   horizonUrl?: string;
   /**
@@ -121,6 +123,7 @@ export function parseStellarToml(text: string): StellarToml {
 
     if (key === 'WEB_AUTH_ENDPOINT' && isSecureOrLoopbackUrl(value)) out.webAuthEndpoint = value;
     else if (key === 'SIGNING_KEY' && isAccountId(value)) out.signingKey = value;
+    else if (key === 'URI_REQUEST_SIGNING_KEY' && isAccountId(value)) out.uriRequestSigningKey = value;
     else if (key === 'HOME_DOMAIN') out.homeDomain = value;
     else if (key === 'NETWORK_PASSPHRASE') out.networkPassphrase = value;
     else if (key === 'HORIZON_URL' && isSecureOrLoopbackUrl(value)) out.horizonUrl = value;
@@ -153,7 +156,7 @@ export async function fetchStellarToml(origin: string, network?: string | null):
     if (!res.ok) return null;
     const text = (await res.text()).slice(0, MAX_BYTES);
     const toml = parseStellarToml(text);
-    return toml.webAuthEndpoint || toml.signingKey ? toml : null;
+    return toml.webAuthEndpoint || toml.signingKey || toml.uriRequestSigningKey ? toml : null;
   } catch {
     return null;
   }

@@ -34,6 +34,7 @@ import { HYPERCORE_API } from '../src/constants/hypercoreSend.ts';
 import { ZCASH_INSIGHT_API, ZCASH_NODE_RPC } from '../src/constants/zcashSend.ts';
 import { LANG_CODES } from '../src/constants/i18n.ts';
 import { WC_RELAY_ORIGINS } from '../src/constants/walletConnect.ts';
+import { SOROBAN_RPC_URLS } from '../src/constants/sep7.ts';
 import { cosmosHostPermissions, hostPattern } from './hostPermissions.ts';
 
 const DIST = 'dist/web';
@@ -340,6 +341,8 @@ const CHAIN_RPC_HOST_PERMISSIONS = [
       CARDANO_ENDPOINTS.testnet.ogmios,
       HYPERCORE_API.mainnet,
       HYPERCORE_API.testnet,
+      // Soroban RPC, where a prepared Soroban transaction from a SEP-7 `tx` link is submitted.
+      ...Object.values(SOROBAN_RPC_URLS),
     ]
       .map(hostPattern)
       .filter((p): p is string => p !== null),

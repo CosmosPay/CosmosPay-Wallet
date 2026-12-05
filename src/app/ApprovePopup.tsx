@@ -34,7 +34,20 @@ import { WrongPasswordError } from '@/lib/crypto';
 import { PasskeyError, wipePasskeySecrets } from '@/lib/passkey';
 import { PasskeyUnlockStaleError, passkeyUnlockCredential, unlockWithPasskey } from '@/lib/passkeyUnlock';
 import { networkEnv, resolveNetwork, signXdr, sendPayment, type NetConfig } from '@/lib/stellar';
-import { isForOtherNetwork, parseStellarQr, type ParsedQr } from '@/lib/sep7';
+import {
+  isForOtherNetwork,
+  parseSep7Tx,
+  parseStellarQr,
+  sep7LinkFrom,
+  sep7TxRefusal,
+  sorobanStateOf,
+  type ParsedQr,
+  type Sep7Tx,
+  type Sep7TxProblem,
+  type Sep7TxRefusal,
+  type SorobanState,
+} from '@/lib/sep7';
+import { postSep7Callback, submitSep7, verifySep7Origin, type Sep7Origin } from '@/lib/sep7Tx';
 import { reviewTx, type TxReview } from '@/lib/txGuard';
 import { signMessagePayload, SIGN_MESSAGE_DOMAIN } from '@/lib/signMessage';
 import { memoKindFromSep7, memoToSign } from '@/lib/memo';
@@ -122,6 +135,41 @@ function readEvmRequest(req: DappReq, entry: WalletEntry | null, cfg: NetConfig)
  */
 const WEB_CTX = typeof window === 'undefined' ? null : webSignerContext(window.location.href);
 
+/**
+ * A SEP-7 `web+stellar:tx` link this window was opened with (`?sep7=`): by the wallet's own
+ * boot when the browser handed it the link, or by the extension's address bar. There is no
+ * page waiting on a transport; the link says where the signature goes (`callback`) or the
+ * wallet submits it. The decode, the warnings and the proof are the signTransaction ones.
+ */
+const SEP7_LINK = typeof window === 'undefined' || WEB_CTX ? null : sep7LinkFrom(window.location.href);
+
+/** Why a tx link could not be read, as the window says it. */
+const SEP7_PROBLEM_KEYS: Record<Sep7TxProblem, string> = {
+  notTx: 'sep7.tx.problem.notTx',
+  noXdr: 'sep7.tx.problem.noXdr',
+  badCallback: 'sep7.tx.problem.badCallback',
+  replace: 'sep7.tx.problem.replace',
+  msgTooLong: 'sep7.tx.problem.msgTooLong',
+  badPubkey: 'sep7.tx.problem.badPubkey',
+};
+
+/** Why a readable tx link is still refused here (the network one has its own banner). */
+const SEP7_REFUSAL_KEYS: Record<Exclude<Sep7TxRefusal, 'otherNetwork'>, string> = {
+  otherSigner: 'sep7.tx.otherSigner',
+  unprepared: 'sep7.tx.unprepared',
+};
+
+/** What became of a tx link once the person acted on it. */
+type Sep7Done = { kind: 'callback'; host: string } | { kind: 'submitted'; hash: string } | { kind: 'rejected' };
+
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
 function hasChrome(): boolean {
   return typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.storage;
 }
@@ -135,6 +183,15 @@ async function loadReq(): Promise<DappReq | null> {
   if (WEB_CTX) {
     const req: WebSignerRequest | null = await awaitWebRequest(WEB_CTX);
     return req && { id: req.id, origin: req.origin, method: req.method, params: req.params };
+  }
+  if (SEP7_LINK) {
+    const read = parseSep7Tx(SEP7_LINK);
+    return {
+      id: 'sep7',
+      origin: 'sep7',
+      method: 'signTransaction',
+      params: read.ok ? { xdr: read.request.xdr, networkPassphrase: read.request.networkPassphrase } : {},
+    };
   }
   if (!hasChrome()) return null;
   const id = new URL(window.location.href).searchParams.get('req') || '';
@@ -184,6 +241,8 @@ function respond(req: DappReq, ok: boolean, result?: unknown, error?: string | R
     if (!keepOpen) window.close();
     return;
   }
+  // A SEP-7 link has nobody to answer: its result is delivered by `approve` itself.
+  if (SEP7_LINK) return;
   if (!hasChrome()) {
     if (!keepOpen) window.close();
     return;
@@ -234,6 +293,41 @@ export default function ApprovePopup() {
   /** This device opens with a passkey; the field is a fallback behind a link. */
   const [passkeyDevice, setPasskeyDevice] = useState(false);
   const [pwdForm, setPwdForm] = useState(false);
+  /** A SEP-7 tx link, read; null for every other request or a link that did not parse. */
+  const [sep7, setSep7] = useState<Sep7Tx | null>(null);
+  /** Why the link is refused here (unreadable, another signer, unprepared). Reject only. */
+  const [sep7Problem, setSep7Problem] = useState('');
+  /** The origin check: null while it runs, so nothing is approvable before it answers. */
+  const [sep7Origin, setSep7Origin] = useState<Sep7Origin | null>(null);
+  const [soroban, setSoroban] = useState<SorobanState>('classic');
+  const [sep7Done, setSep7Done] = useState<Sep7Done | null>(null);
+
+  /**
+   * The SEP-7 half of reading a tx link. The network check and the decode already ran in the
+   * signTransaction branch (the link's passphrase travels as `networkPassphrase`, and SEP-7
+   * reads a missing one as mainnet). What is added: the link's own refusals, whether a Soroban
+   * envelope is prepared, and who signed the link.
+   */
+  const readSep7 = (link: string, e: WalletEntry | null, c: NetConfig) => {
+    const read = parseSep7Tx(link);
+    if (!read.ok) {
+      setSep7Problem(t(SEP7_PROBLEM_KEYS[read.reason]));
+      setSep7Origin({ state: 'none' });
+      return;
+    }
+    const request = read.request;
+    setSep7(request);
+    let state: SorobanState = 'classic';
+    try {
+      state = sorobanStateOf(request.xdr, c.passphrase);
+    } catch {
+      /* unreadable: the review already says so */
+    }
+    setSoroban(state);
+    const refusal = sep7TxRefusal(request, { passphrase: c.passphrase, publicKey: e?.publicKey ?? '' }, state);
+    if (refusal && refusal !== 'otherNetwork') setSep7Problem(t(SEP7_REFUSAL_KEYS[refusal], { account: request.pubkey ?? '' }));
+    void verifySep7Origin(link, request).then(setSep7Origin);
+  };
 
   useEffect(() => {
     (async () => {
@@ -275,7 +369,7 @@ export default function ApprovePopup() {
           // valid mainnet signature. Mismatch => refuse, don't silently re-target.
           const asked = String(r.params.networkPassphrase || '');
           if (asked && asked !== c.passphrase) {
-            setNetMismatch(t('approve.netMismatch', { network: c.label }));
+            setNetMismatch(t(SEP7_LINK ? 'sep7.tx.otherNetwork' : 'approve.netMismatch', { network: c.label }));
           } else {
             try {
               setReview(reviewTx(c, String(r.params.xdr || '')));
@@ -284,6 +378,7 @@ export default function ApprovePopup() {
             }
           }
         }
+        if (SEP7_LINK && r) readSep7(SEP7_LINK, e, c);
         if (e) await writeMirror({ entry: e, cfg: c }); // keep the SW mirror fresh
       } finally {
         setLoaded(true);
@@ -330,7 +425,9 @@ export default function ApprovePopup() {
   const short = (s: string, n = 10) => (s.length > n * 2 ? `${s.slice(0, n)}…${s.slice(-n)}` : s);
   const payAsset = pay ? (pay.assetCode && pay.assetIssuer ? pay.assetCode : 'XLM') : '';
   const payMemo = pay ? memoToSign(pay.memo ?? '', memoKindFromSep7(pay.memoType) ?? 'text') : null;
-  const originLabel = req.origin === 'address-bar' ? t('approve.addressBar') : req.origin;
+  // A SEP-7 link names its origin only through a verified signature; anything else is unverified.
+  const sep7Label = sep7Origin?.state === 'verified' ? sep7Origin.domain : t('sep7.tx.unverifiedOrigin');
+  const originLabel = SEP7_LINK ? sep7Label : req.origin === 'address-bar' ? t('approve.addressBar') : req.origin;
 
   if (doneHash) {
     return (
@@ -346,7 +443,28 @@ export default function ApprovePopup() {
     );
   }
 
+  if (sep7Done) {
+    return (
+      <Frame>
+        <Title>
+          {t(sep7Done.kind === 'rejected' ? 'sep7.tx.rejected' : sep7Done.kind === 'callback' ? 'sep7.tx.sentTitle' : 'sep7.tx.submittedTitle')}
+        </Title>
+        {sep7Done.kind === 'submitted' && (
+          <div className="approve-card">
+            <Row label={t('approve.rowHash')} value={short(sep7Done.hash, 12)} mono />
+            <Row label={t('approve.rowNetwork')} value={cfg.label} />
+          </div>
+        )}
+        {sep7Done.kind === 'callback' && <p className="approve-success">{t('sep7.tx.sentBody', { host: sep7Done.host })}</p>}
+        <p className="approve-muted">{t('sep7.tx.closeHint')}</p>
+        <Btn kind="approve" onClick={() => window.close()}>{t('approve.close')}</Btn>
+      </Frame>
+    );
+  }
+
   const usePasskey = passkeyDevice && !pwdForm;
+  /** The link's origin was checked, and either it names none or the named domain signed it. */
+  const sep7OriginOk = sep7Origin?.state === 'verified' || sep7Origin?.state === 'none';
 
   /**
    * Open the vault for one signature — and THAT is a password guess like any other. This window
@@ -448,6 +566,23 @@ export default function ApprovePopup() {
       if (req.method === 'signTransaction') {
         if (netMismatch) throw new Error(netMismatch);
         if (reviewErr) throw new Error(reviewErr);
+        if (SEP7_LINK) {
+          if (!sep7 || sep7Problem || !sep7OriginOk) {
+            throw new Error(sep7Problem || t('sep7.tx.badSignature', { domain: sep7?.originDomain ?? '' }));
+          }
+          const signed = signXdr(cfg, secret, sep7.xdr);
+          if (sep7.callback) {
+            await postSep7Callback(sep7.callback, signed).catch((e: unknown) => {
+              throw new Error(t('sep7.tx.callbackFailed', { msg: e instanceof Error ? e.message : String(e) }));
+            });
+            setSep7Done({ kind: 'callback', host: hostOf(sep7.callback) });
+          } else {
+            const { hash } = await submitSep7(cfg, signed, soroban);
+            setSep7Done({ kind: 'submitted', hash });
+          }
+          setBusy(false);
+          return;
+        }
         // `cfg` — the wallet's network — and never req.params.networkPassphrase.
         const signedTxXdr = signXdr(cfg, secret, String(req.params.xdr || ''));
         respond(req, true, { signedTxXdr, signerAddress: entry.publicKey }, undefined, false, netInfo(cfg));
@@ -553,6 +688,8 @@ export default function ApprovePopup() {
   const canApprove =
     !netMismatch &&
     !reviewErr &&
+    // A SEP-7 link: readable, not refused, and its origin checked (and, when named, verified).
+    (!SEP7_LINK || (!!sep7 && !sep7Problem && sep7OriginOk)) &&
     (!needsAck || ack) &&
     (isConnect || (isPay ? !!pay && hasProof : isSignTx ? !!review && hasProof : hasProof));
 
@@ -746,6 +883,25 @@ export default function ApprovePopup() {
           </>
         )}
 
+        {sep7 && (
+          <>
+            <div className="approve-divider" />
+            <Row
+              label={t('sep7.tx.rowDelivery')}
+              value={sep7.callback ? t('sep7.tx.deliverCallback', { host: hostOf(sep7.callback) }) : t('sep7.tx.deliverSubmit')}
+            />
+            {soroban !== 'classic' && (
+              <Row label={t('sep7.tx.rowSoroban')} value={t(soroban === 'prepared' ? 'sep7.tx.sorobanPrepared' : 'sep7.tx.sorobanUnprepared')} />
+            )}
+            {sep7.msg && (
+              <>
+                <div className="approve-row-label">{t('sep7.tx.rowMsg')}</div>
+                <div className="approve-msg">{sep7.msg}</div>
+              </>
+            )}
+          </>
+        )}
+
         {req.method === 'signTransaction' && review && (
           <>
             <div className="approve-divider" />
@@ -779,6 +935,10 @@ export default function ApprovePopup() {
       </div>
 
       {netMismatch && <div className="approve-danger">⛔ {netMismatch}</div>}
+      {sep7Problem && <div className="approve-danger">⛔ {sep7Problem}</div>}
+      {SEP7_LINK && !sep7Origin && <p className="approve-muted">{t('sep7.tx.checking')}</p>}
+      {sep7Origin?.state === 'failed' && <div className="approve-danger">⛔ {t('sep7.tx.badSignature', { domain: sep7Origin.domain })}</div>}
+      {sep7Origin?.state === 'none' && !sep7Problem && <div className="approve-danger">⚠️ {t('sep7.tx.unverified')}</div>}
       {reviewErr && <div className="approve-danger">⛔ {t('approve.readFailed', { msg: reviewErr })}</div>}
       {review?.hasCritical && (
         <div className="approve-danger">
@@ -844,7 +1004,16 @@ export default function ApprovePopup() {
       {err && <div className="approve-error">{err}</div>}
 
       <div className="approve-actions">
-        <Btn kind="reject" onClick={() => respond(req, false, undefined, 'Rejected by the user.')}>{t('approve.reject')}</Btn>
+        <Btn
+          kind="reject"
+          onClick={() => {
+            // A SEP-7 link has nobody to tell; the window says it and offers to close.
+            if (SEP7_LINK) setSep7Done({ kind: 'rejected' });
+            respond(req, false, undefined, 'Rejected by the user.');
+          }}
+        >
+          {t('approve.reject')}
+        </Btn>
         <Btn kind="approve" onClick={approve} disabled={busy || !canApprove}>
           {busy
             ? isPay

@@ -296,7 +296,7 @@ import {
 import { useToast } from '@/state/useToast';
 import { usePreferences, applyLangEarly, applySavedThemeEarly, savedRequireConfirm } from '@/state/usePreferences';
 import { useSigningGate } from '@/state/useSigningGate';
-import { readPaymentRequest, type Sep7Outcome } from '@/lib/sep7';
+import { isSep7TxLink, readPaymentRequest, sep7ApprovePath, type Sep7Outcome } from '@/lib/sep7';
 import { buildKind } from '@/lib/platform';
 import { cachedPublicKey, warmPublicKey } from '@/lib/publicKey';
 import { useWalletConnect, type WcPeer } from '@/state/useWalletConnect';
@@ -999,6 +999,12 @@ export function useWalletStore() {
     // SEP-7: become the browser handler for web+stellar: links + pick up an incoming one.
     registerStellarHandler();
     const incoming = readIncomingSep7();
+    // A `web+stellar:tx` link is a transaction to sign, not a payment to prefill: it goes to
+    // the approval window, which decodes it, checks it and signs only on an explicit tap.
+    if (incoming && isSep7TxLink(incoming)) {
+      window.location.replace(import.meta.env.BASE_URL + sep7ApprovePath(incoming, buildKind() === 'ext'));
+      return;
+    }
     if (incoming) pendingSep7.current = incoming;
 
     (async () => {
