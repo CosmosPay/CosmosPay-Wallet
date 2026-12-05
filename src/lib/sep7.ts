@@ -349,6 +349,12 @@ export function sep7SignaturePayload(raw: string): Uint8Array {
  */
 export function verifySep7Signature(raw: string, signature: string, signingKey: string): boolean {
   if (!isPublicKey(signingKey)) return false;
+  // SEP-7 puts `signature` last. Anything after it is outside what was signed, yet the parse
+  // would still read it (a `callback` or `msg` appended to a genuine signed link), so such a
+  // link is not verified.
+  const text = raw.trim();
+  const at = text.search(/[?&]signature=/);
+  if (at === -1 || text.slice(at + 1).includes('&')) return false;
   try {
     const sig = Buffer.from(signature, 'base64');
     if (sig.length !== 64) return false;

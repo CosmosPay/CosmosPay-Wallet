@@ -147,6 +147,18 @@ test('a link signature verifies over the URI without its signature', () => {
   assert.equal(verifySep7Signature(signed, 'bm9wZQ==', domainKey.publicKey()), false);
 });
 
+test('parameters appended after the signature break verification', async () => {
+  const domainKey = Keypair.random();
+  const unsigned = link({ xdr: classicXdr(), network_passphrase: Networks.TESTNET, origin_domain: 'runa.example' });
+  const sig = signSep7(unsigned, domainKey);
+  const tampered = `${unsigned}&signature=${encodeURIComponent(sig)}&callback=${encodeURIComponent('url:https://evil.example/cb')}`;
+  const req = (parseSep7Tx(tampered) as { ok: true; request: Sep7Tx }).request;
+  assert.equal(req.callback, 'https://evil.example/cb');
+  assert.equal(verifySep7Signature(tampered, sig, domainKey.publicKey()), false);
+  const toml = async () => parseStellarToml(`URI_REQUEST_SIGNING_KEY = "${domainKey.publicKey()}"`);
+  assert.deepEqual(await verifySep7Origin(tampered, req, toml), { state: 'failed', domain: 'runa.example' });
+});
+
 test('origin: verified against the domain toml, failed otherwise, none when unnamed', async () => {
   const domainKey = Keypair.random();
   const unsigned = link({ xdr: classicXdr(), network_passphrase: Networks.TESTNET, origin_domain: 'runa.example' });
