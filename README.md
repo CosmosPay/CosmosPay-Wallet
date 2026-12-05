@@ -37,7 +37,7 @@ default, and a link can name one: `?lang=es`), multi-wallet under one password, 
 | Multi-wallet | Create / import / switch under one password; per-wallet email, gender-aware greetings |
 | Sign-in | Cosmos Pay (Authentik), Google, GitHub or an emailed code. The key is generated on the device; the server keeps a backup it cannot open |
 | Dapp provider | `window.cosmosWallet` (SEP-43-style): `getAddress`, `getNetwork`, `signTransaction`, `signMessage`, `requestPayment` |
-| SEP-7 links | `web+stellar:pay` via provider, Firefox protocol handler, `pay` omnibox keyword and address-bar detection |
+| SEP-7 links | `web+stellar:pay` via provider, Firefox protocol handler, `pay` omnibox keyword and address-bar detection; `web+stellar:tx` opens the approval window (decoded review, same-network only, `origin_domain` signature check, then callback POST or submit) |
 | Extension surfaces | Popup (400×600) and side panel / sidebar, with a persistent preference toggle |
 | Developer mode | Live-overridable endpoints (prices API, payments gateway, the two recovery servers, Solana / Monad RPC) from Settings |
 | Diagnostics | Opt-in (Settings → Privacy). Errors, screen views, gateway timings and the operations built — never the seed, the password, an address or a memo. With a Cosmos Pay account they reach that account's own dashboard; without one they are anonymous |

@@ -453,6 +453,13 @@ if (chrome.omnibox) {
   chrome.omnibox.onInputEntered.addListener((text) => {
     const uri = text.trim();
     if (!/^web\+stellar:/i.test(uri)) return;
+    // A `tx` link has no page waiting either: the approval window reads it from its own
+    // URL (`?sep7=`), decodes it and, on an explicit tap, signs and delivers it itself.
+    if (/^web\+stellar:tx(\?|$)/i.test(uri)) {
+      const url = chrome.runtime.getURL('approve/index.html') + '?sep7=' + encodeURIComponent(uri);
+      chrome.windows.create({ url, type: 'popup', width: 420, height: 640, focused: true }).catch(() => {});
+      return;
+    }
     hydrate()
       .then(() => openApproval({ origin: 'address-bar', method: 'requestPayment', params: { uri }, pageId: null }, null))
       .catch(() => {});
