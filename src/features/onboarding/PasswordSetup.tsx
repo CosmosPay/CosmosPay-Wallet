@@ -52,7 +52,6 @@ export function PasswordSetup({ store }: { store: WalletStore }) {
   // to define them separately and disagreed, so a password that onboarding refused could
   // be set from Settings a minute later.
   const lenOk = APP_PWD_CRITERIA.length(pwd);
-  const upperOk = APP_PWD_CRITERIA.upper(pwd);
   const digitOk = APP_PWD_CRITERIA.digit(pwd);
   const lowerOk = APP_PWD_CRITERIA.lower(pwd);
   const uncommonOk = APP_PWD_CRITERIA.uncommon(pwd);
@@ -142,7 +141,6 @@ export function PasswordSetup({ store }: { store: WalletStore }) {
       {/* criteria checklist — states update live as the user types */}
       <div className="col g8 pwd-setup-criteria">
         <Criterion met={lenOk}>{t('pwd.critLen', { n: MIN_APP_PWD_LEN })}</Criterion>
-        <Criterion met={upperOk}>{t('pwd.critUpper')}</Criterion>
         <Criterion met={digitOk}>{t('pwd.critDigit')}</Criterion>
         <Criterion met={lowerOk}>{t('pwd.critLower')}</Criterion>
         <Criterion met={uncommonOk}>{t('pwd.critUncommon')}</Criterion>

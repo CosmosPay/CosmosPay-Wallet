@@ -586,9 +586,8 @@ export const T: Record<string, Record<Lang, string>> = {
   // live password criteria (PasswordSetup checklist)
   // Shown when the store refuses a password the form should already have blocked — the
   // enforcement point is `changeAppPassword`, not the disabled button.
-  'pwd.weak': { es: 'La contraseña necesita {n} caracteres, una mayúscula, una minúscula y un número.', en: 'The password needs {n} characters, an uppercase letter, a lowercase letter and a digit.', pt: 'A palavra-passe precisa de {n} caracteres, uma maiúscula, uma minúscula e um número.', de: 'Das Passwort braucht {n} Zeichen, einen Groß-, einen Kleinbuchstaben und eine Ziffer.', fr: 'Le mot de passe doit contenir {n} caractères, une majuscule, une minuscule et un chiffre.' },
+  'pwd.weak': { es: 'La contraseña necesita {n} caracteres, una minúscula y un número.', en: 'The password needs {n} characters, a lowercase letter and a digit.', pt: 'A palavra-passe precisa de {n} caracteres, uma minúscula e um número.', de: 'Das Passwort braucht {n} Zeichen, einen Kleinbuchstaben und eine Ziffer.', fr: 'Le mot de passe doit contenir {n} caractères, une minuscule et un chiffre.' },
   'pwd.critLen': { es: 'Mínimo {n} caracteres', en: 'At least {n} characters', pt: 'Mínimo de {n} caracteres', de: 'Mindestens {n} Zeichen', fr: 'Au moins {n} caractères' },
-  'pwd.critUpper': { es: 'Al menos una mayúscula (A-Z)', en: 'At least one uppercase letter (A-Z)', pt: 'Pelo menos uma maiúscula (A-Z)', de: 'Mindestens ein Großbuchstabe (A-Z)', fr: 'Au moins une majuscule (A-Z)' },
   'pwd.critDigit': { es: 'Al menos un número (0-9)', en: 'At least one number (0-9)', pt: 'Pelo menos um número (0-9)', de: 'Mindestens eine Zahl (0-9)', fr: 'Au moins un chiffre (0-9)' },
   'pwd.critLower': { es: 'Al menos una letra minúscula (a-z)', en: 'At least one lowercase letter (a-z)', pt: 'Pelo menos uma letra minúscula (a-z)', de: 'Mindestens ein Kleinbuchstabe (a-z)', fr: 'Au moins une lettre minuscule (a-z)' },
   'pwd.critUncommon': {
