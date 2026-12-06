@@ -15,6 +15,7 @@ import {
   Operation,
   TransactionBuilder,
 } from '@stellar/stellar-sdk';
+import { COSMOS_EXPLORER_URL, type CosmosExplorerNetwork } from '@/constants/explorer';
 import { coingeckoBase } from '@/lib/endpoints';
 import { memoForDisplay, memoToSign, type MemoKind } from '@/lib/memo';
 import { tNow } from '@/lib/i18n';
@@ -510,21 +511,24 @@ export async function resolveAssetIssuer(cfg: NetConfig, code: string): Promise<
   }
 }
 
-/** stellar.expert only knows the built-in networks; custom networks have no explorer. */
-function explorerSegment(cfg: NetConfig): string | null {
-  if (cfg.id === 'public') return 'public';
-  if (cfg.id === 'testnet') return 'testnet';
+/**
+ * Cosmos Explorer's network for the wallet's Stellar network (`constants/explorer.ts`). It knows
+ * the two built-in ones; a custom network has no explorer, and its links are empty.
+ */
+function explorerNetwork(cfg: NetConfig): CosmosExplorerNetwork | null {
+  if (cfg.id === 'public') return 'stellar';
+  if (cfg.id === 'testnet') return 'stellar-testnet';
   return null;
 }
 
 export function explorerTxUrl(cfg: NetConfig, hash: string): string {
-  const seg = explorerSegment(cfg);
-  return seg ? `https://stellar.expert/explorer/${seg}/tx/${hash}` : '';
+  const net = explorerNetwork(cfg);
+  return net ? `${COSMOS_EXPLORER_URL}/${net}/tx/${hash}` : '';
 }
 
 export function explorerAccountUrl(cfg: NetConfig, pub: string): string {
-  const seg = explorerSegment(cfg);
-  return seg ? `https://stellar.expert/explorer/${seg}/account/${pub}` : '';
+  const net = explorerNetwork(cfg);
+  return net ? `${COSMOS_EXPLORER_URL}/${net}/account/${pub}` : '';
 }
 
 /* --------------------------- operation history -------------------------- */

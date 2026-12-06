@@ -126,7 +126,7 @@ async function finishImport(page: Page, name: string) {
   const pwdInstead = page.getByRole('button', { name: 'Prefiero una contraseña' });
   await page.getByText('Crea una contraseña').or(pwdInstead).first().waitFor();
   if (await pwdInstead.isVisible()) await pwdInstead.click();
-  await page.getByPlaceholder('Mínimo 12 caracteres').fill(PASSWORD);
+  await page.getByPlaceholder('Mínimo 6 caracteres').fill(PASSWORD);
   await page.getByPlaceholder('Repite la contraseña').fill(PASSWORD);
   await page.getByRole('button', { name: 'Crear wallet' }).click();
   await page.getByRole('button', { name: 'Ver mi wallet' }).waitFor({ timeout: 15000 });

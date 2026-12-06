@@ -168,13 +168,25 @@ const USDC = (asset: string, decimals = 6): NetworkToken => ({ symbol: 'USDC', a
 const USDT = (asset: string, decimals = 6): NetworkToken => ({ symbol: 'USDT', asset, decimals });
 const USDT0 = (asset: string): NetworkToken => ({ symbol: 'USDT0', asset, decimals: 6 });
 
+/**
+ * Cosmos Explorer (`constants/explorer.ts`): the links of every network it covers, under its own
+ * network id. A literal here, as the endpoints are (no imports, see above);
+ * `tests/unit/explorer.test.ts` keeps it equal to `COSMOS_EXPLORER_URL`.
+ */
+const COSMOS_EXPLORER = 'https://explorer.cosmospay.lat';
+const cosmosExplorer = (network: string) => ({
+  explorerAddress: `${COSMOS_EXPLORER}/${network}/account/{address}`,
+  explorerTx: `${COSMOS_EXPLORER}/${network}/tx/{tx}`,
+});
+
+/** An EVM network; `explorer` is its id on Cosmos Explorer, which covers every one listed here. */
 const evm = (
   id: NetworkId,
   name: string,
   coin: string,
   evmChainId: number | undefined,
   rpc: string | null,
-  explorer: string | null,
+  explorer: string,
   tokens: NetworkToken[] = [],
 ): NetworkDef => ({
   id,
@@ -185,8 +197,7 @@ const evm = (
   evmChainId,
   balance: rpc ? { kind: 'evm', rpc } : null,
   tokens,
-  explorerAddress: explorer ? `${explorer}/address/{address}` : null,
-  explorerTx: explorer ? `${explorer}/tx/{tx}` : null,
+  ...cosmosExplorer(explorer),
   send: evmChainId !== undefined && rpc !== null,
 });
 
@@ -200,8 +211,7 @@ export const NETWORKS: Record<NetworkId, NetworkDef> = {
     // Horizon, through the wallet's own Stellar stack — not a client here.
     balance: null,
     tokens: [],
-    explorerAddress: 'https://stellar.expert/explorer/public/account/{address}',
-    explorerTx: 'https://stellar.expert/explorer/public/tx/{tx}',
+    ...cosmosExplorer('stellar'),
     send: true,
   },
   solana: {
@@ -213,61 +223,60 @@ export const NETWORKS: Record<NetworkId, NetworkDef> = {
     // Not api.mainnet-beta.solana.com, which answers 403 to a browser Origin (2026-11-24).
     balance: { kind: 'svm', rpc: 'https://solana-rpc.publicnode.com' },
     tokens: [USDC('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'), USDT('Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB')],
-    explorerAddress: 'https://solscan.io/account/{address}',
-    explorerTx: 'https://solscan.io/tx/{tx}',
+    ...cosmosExplorer('solana'),
     send: true,
   },
-  monad: evm('monad', 'Monad', 'MON', 143, 'https://rpc.monad.xyz', 'https://monadscan.com', [
+  monad: evm('monad', 'Monad', 'MON', 143, 'https://rpc.monad.xyz', 'monad', [
     USDC('0x754704bc059f8c67012fed69bc8a327a5aafb603'),
     USDT0('0xe7cd86e13ac4309349f30b3435a9d337750fc82d'),
   ]),
-  eth: evm('eth', 'Ethereum', 'ETH', 1, 'https://ethereum-rpc.publicnode.com', 'https://etherscan.io', [
+  eth: evm('eth', 'Ethereum', 'ETH', 1, 'https://ethereum-rpc.publicnode.com', 'ethereum', [
     USDC('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'),
     USDT('0xdac17f958d2ee523a2206206994597c13d831ec7'),
   ]),
-  base: evm('base', 'Base', 'ETH', 8453, 'https://base-rpc.publicnode.com', 'https://basescan.org', [
+  base: evm('base', 'Base', 'ETH', 8453, 'https://base-rpc.publicnode.com', 'base', [
     USDC('0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'),
   ]),
-  arb: evm('arb', 'Arbitrum', 'ETH', 42161, 'https://arbitrum-one-rpc.publicnode.com', 'https://arbiscan.io', [
+  arb: evm('arb', 'Arbitrum', 'ETH', 42161, 'https://arbitrum-one-rpc.publicnode.com', 'arbitrum', [
     USDC('0xaf88d065e77c8cc2239327c5edb3a432268e5831'),
     USDT0('0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'),
   ]),
-  op: evm('op', 'Optimism', 'ETH', 10, 'https://optimism-rpc.publicnode.com', 'https://optimistic.etherscan.io', [
+  op: evm('op', 'Optimism', 'ETH', 10, 'https://optimism-rpc.publicnode.com', 'optimism', [
     USDC('0x0b2c639c533813f4aa9d7837caf62653d097ff85'),
     USDT0('0x01bff41798a0bcf287b996046ca68b395dbc1071'),
   ]),
-  bsc: evm('bsc', 'BNB Chain', 'BNB', 56, 'https://bsc-rpc.publicnode.com', 'https://bscscan.com', [
+  bsc: evm('bsc', 'BNB Chain', 'BNB', 56, 'https://bsc-rpc.publicnode.com', 'bnb', [
     USDC('0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d', 18),
     USDT('0x55d398326f99059ff775485246999027b3197955', 18),
   ]),
-  pol: evm('pol', 'Polygon', 'POL', 137, 'https://polygon-bor-rpc.publicnode.com', 'https://polygonscan.com', [
+  pol: evm('pol', 'Polygon', 'POL', 137, 'https://polygon-bor-rpc.publicnode.com', 'polygon', [
     USDC('0x3c499c542cef5e3811e1192ce70d8cc03d5c3359'),
     USDT('0xc2132d05d31c914a87c6611c10748aeb04b58e8f'),
   ]),
-  avax: evm('avax', 'Avalanche', 'AVAX', 43114, 'https://avalanche-c-chain-rpc.publicnode.com', 'https://snowtrace.io', [
+  avax: evm('avax', 'Avalanche', 'AVAX', 43114, 'https://avalanche-c-chain-rpc.publicnode.com', 'avalanche', [
     USDC('0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e'),
     USDT('0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7'),
   ]),
-  gnosis: evm('gnosis', 'Gnosis', 'xDAI', 100, 'https://gnosis-rpc.publicnode.com', 'https://gnosisscan.io', [
+  gnosis: evm('gnosis', 'Gnosis', 'xDAI', 100, 'https://gnosis-rpc.publicnode.com', 'gnosis', [
     USDC('0x2a22f9c3b484c3629090feed35f17ff8f88f76f0'),
     USDT('0x4ecaba5870353805a9f068101a40e0f32ed605c6'),
   ]),
-  bera: evm('bera', 'Berachain', 'BERA', 80094, 'https://berachain-rpc.publicnode.com', 'https://berascan.com', [
+  bera: evm('bera', 'Berachain', 'BERA', 80094, 'https://berachain-rpc.publicnode.com', 'berachain', [
     USDT0('0x779ded0c9e1022225f8e0630b35a9b54be713736'),
   ]),
-  scroll: evm('scroll', 'Scroll', 'ETH', 534352, 'https://scroll-rpc.publicnode.com', 'https://scrollscan.com', [
+  scroll: evm('scroll', 'Scroll', 'ETH', 534352, 'https://scroll-rpc.publicnode.com', 'scroll', [
     USDT('0xf55bec9cafdbe8730f096aa55dad6d22d44099df'),
   ]),
-  xlayer: evm('xlayer', 'X Layer', 'OKB', 196, 'https://rpc.xlayer.tech', 'https://www.okx.com/web3/explorer/xlayer', [
+  xlayer: evm('xlayer', 'X Layer', 'OKB', 196, 'https://rpc.xlayer.tech', 'xlayer', [
     USDC('0x74b7f16337b8972027f6196a17a631ac6de26d22'),
     USDT0('0x779ded0c9e1022225f8e0630b35a9b54be713736'),
   ]),
-  abs: evm('abs', 'Abstract', 'ETH', 2741, 'https://api.mainnet.abs.xyz', 'https://abscan.org'),
-  plasma: evm('plasma', 'Plasma', 'XPL', 9745, 'https://rpc.plasma.to', 'https://plasmascan.to', [
+  abs: evm('abs', 'Abstract', 'ETH', 2741, 'https://api.mainnet.abs.xyz', 'abstract'),
+  plasma: evm('plasma', 'Plasma', 'XPL', 9745, 'https://rpc.plasma.to', 'plasma', [
     USDT0('0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb'),
   ]),
   // Chain id 4663, its public RPC (keyless, CORS, batches) probed 2026-10-29.
-  hood: evm('hood', 'Robinhood Chain', 'ETH', 4663, 'https://rpc.mainnet.chain.robinhood.com', 'https://robinhoodchain.blockscout.com'),
+  hood: evm('hood', 'Robinhood Chain', 'ETH', 4663, 'https://rpc.mainnet.chain.robinhood.com', 'robinhood'),
   hypercore: {
     id: 'hypercore',
     name: 'Hyperliquid',

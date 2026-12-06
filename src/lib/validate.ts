@@ -30,25 +30,25 @@ export function isEmail(raw: string): boolean {
  * under it. The weakest of two disagreeing rules is the one that ends up protecting the
  * seed.
  *
- * TWELVE characters, and not a common password. It is the same password that seals the
- * cloud backup, and that copy is attacked OFFLINE: whoever reads the server's table (or the
- * person's inbox) gets unlimited guesses, and no attempt ladder is in the way. A KDF
- * multiplies the cost of each guess; the password decides how many guesses there are. At
- * six characters the Argon2id door in `constants/crypto.ts` was guarding a keyspace a small
- * GPU rig empties in hours; twelve, from the classes below and outside the common lists,
- * puts it out of reach.
+ * SIX characters, a lowercase letter, a digit, and not a common password: the product
+ * owner's call (2026-12-05), lowered from twelve characters plus an uppercase letter, which
+ * people found too much. The trade-off is known and accepted: it is the same password that
+ * seals the cloud backup, and that copy is attacked OFFLINE — whoever reads the server's
+ * table (or the person's inbox) gets unlimited guesses, with no attempt ladder in the way.
+ * The Argon2id door in `constants/crypto.ts` multiplies the cost of each guess, but at six
+ * characters the keyspace is one a GPU rig can walk; a longer password, or the passkey the
+ * onboarding offers first, is what puts the backup out of reach.
  *
  * It binds only what is SET from here on: `appPasswordOk` is checked when a password is
- * chosen or changed, never when one is used. Raising it locks nobody out — an existing
- * six-character password keeps opening its vault — it is asked for the next time the
- * password changes.
+ * chosen or changed, never when one is used. Changing it locks nobody out — an existing
+ * password keeps opening its vault, whatever rule it was chosen under.
  *
  * Each criterion is separate because the onboarding screen shows them as a live checklist;
  * `appPasswordOk` is what everything else asks. The copy is not allowed to restate the
  * number either: the strings that name it take it as a `{n}` parameter, so this line
  * is the only place it is written down.
  */
-export const MIN_APP_PWD_LEN = 12;
+export const MIN_APP_PWD_LEN = 6;
 
 /**
  * Passwords a guesser tries first, as the letters left once digits and symbols are dropped:
@@ -75,7 +75,9 @@ const SEQUENCE_RUN = 5;
 export function isCommonPassword(pwd: string): boolean {
   const lower = pwd.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   // Few distinct characters is a repeat with a costume on: `Aaaaaaaaaaa1`, `Abc1dddddddd`.
-  if (new Set(lower).size < 6) return true;
+  // At least half the characters distinct, up to six: a fixed six would demand that a
+  // six-character password repeat nothing at all (`casa12` is fine, `aaaa11` is not).
+  if (new Set(lower).size < Math.min(6, Math.ceil(lower.length / 2))) return true;
   const letters = lower.replace(/[^a-z]/g, '');
   if (COMMON_WORDS.has(letters)) return true;
   for (const seq of SEQUENCES) {
@@ -90,7 +92,6 @@ export function isCommonPassword(pwd: string): boolean {
 
 export const APP_PWD_CRITERIA = {
   length: (p: string) => p.length >= MIN_APP_PWD_LEN,
-  upper: (p: string) => /[A-Z]/.test(p),
   lower: (p: string) => /[a-z]/.test(p),
   digit: (p: string) => /\d/.test(p),
   uncommon: (p: string) => p.length > 0 && !isCommonPassword(p),
