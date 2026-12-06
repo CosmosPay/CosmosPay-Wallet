@@ -18860,6 +18860,2489 @@
         "security": []
       }
     },
+    "/v1/local-payments/verification": {
+      "get": {
+        "description": "Where your verification stands on the key’s network: `none` until you start one, `onboarding` with the required tasks still `pendingTasks`, `active` once you may operate, or `inactive`. Refreshed from the regional payments partner at most every 30 seconds; while the partner cannot be reached the last known state is answered. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalVerificationController_view_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationEntity"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read your identity verification",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      },
+      "post": {
+        "description": "Registers you, one person, with the regional payments partner on the key’s network: your country, tax id and email, and optionally your personal data and declarations. The partner runs the checks and reports each task; upload your document next. Only the country and the last three digits of the tax id are kept here. `409 verification_exists` once one is started, `409 identity_in_use` when the tax id or email is verified under another account, `400 identity_refused` when the partner cannot verify the person. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalVerificationController_start_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartVerificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: The body, query or headers failed validation\n\n`identity_refused`: The person cannot be verified\n\n`provider_error`: The upstream provider refused the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "identity_refused": {
+                    "summary": "identity_refused: The person cannot be verified",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "identity_refused",
+                      "error": "Bad Request",
+                      "message": "This person cannot be verified for local payments.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused these details: check the tax id, the email and the personal data.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`verification_exists`: A verification already exists on this network\n\n`identity_in_use`: The tax id or email belongs to another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "verification_exists": {
+                    "summary": "verification_exists: A verification already exists on this network",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_exists",
+                      "error": "Conflict",
+                      "message": "This account already started a verification on this network: read it with GET /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "identity_in_use": {
+                    "summary": "identity_in_use: The tax id or email belongs to another account",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "identity_in_use",
+                      "error": "Conflict",
+                      "message": "This tax id or email is already verified under another account. Sign in with that account.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Start your identity verification",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:verification",
+            "limit": 5,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "onramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      }
+    },
+    "/v1/local-payments/verification/documents": {
+      "post": {
+        "description": "A one-time link to upload one side of your identity document to: `PUT` the file to `uploadUrl` within 90 seconds. The file goes straight to the regional payments partner and never through Cosmos Pay. Upload both `FRONT` and `BACK` (a one-page document sends the same image twice); the `identity_document` task then moves on its own. `409 verification_required` before a verification is started. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalVerificationController_documentUpload_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentUploadEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: The body, query or headers failed validation\n\n`provider_error`: The upstream provider refused the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused this upload: check the file name and its extension.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`verification_required`: No verification has been started yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "verification_required": {
+                    "summary": "verification_required: No verification has been started yet",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_required",
+                      "error": "Conflict",
+                      "message": "Start a verification first: POST /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Get a link to upload your identity document",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:documents",
+            "limit": 10,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "onramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      }
+    },
+    "/v1/local-payments/ramps/quote": {
+      "get": {
+        "description": "The regional payments partner’s current price for the pair, with your fees once you started a verification, and the other side of the order (`fiatAmount`, `tokenAmount`). Indicative: the order prices again when it runs. `400 validation_failed` for a pair the partner does not price right now. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalRampsController_quote_v1",
+        "parameters": [
+          {
+            "name": "side",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "buy",
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            }
+          },
+          {
+            "name": "asset",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "USDC",
+              "type": "string",
+              "enum": [
+                "USDC",
+                "USDT"
+              ]
+            }
+          },
+          {
+            "name": "currency",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "ARS",
+              "type": "string",
+              "enum": [
+                "ARS",
+                "BRL",
+                "MXN",
+                "CLP",
+                "PEN",
+                "COP"
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "required": true,
+            "in": "query",
+            "description": "The amount, a decimal string, in the unit `amountUnit` names: local money with at most 2 decimals, the stablecoin with at most 6.",
+            "schema": {
+              "example": "15000",
+              "type": "string"
+            }
+          },
+          {
+            "name": "amountUnit",
+            "required": false,
+            "in": "query",
+            "description": "`fiat`: `amount` is local money; `token`: `amount` is the stablecoin.",
+            "schema": {
+              "default": "fiat",
+              "example": "fiat",
+              "type": "string",
+              "enum": [
+                "fiat",
+                "token"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampQuoteEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Price a purchase or a sale",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:ramp-quotes",
+            "limit": 60,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      }
+    },
+    "/v1/local-payments/ramps": {
+      "post": {
+        "description": "A purchase (`side: buy`) delivers the stablecoin on `network` to `address` once your local money arrives at `deposit`; a sale (`side: sell`) pays local money to your own account (`payout`) once the stablecoin arrives at `deposit`. Needs an `active` verification (`409 verification_required`). The same `Idempotency-Key` with the same terms answers the ramp it opened; with other terms it is `409 idempotency_conflict`. Follow it with `GET /v1/local-payments/ramps/{id}`. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalRampsController_open_v1",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional. A retry with the same key and the same terms answers the stored ramp; the same key with other terms is 409 idempotency_conflict.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "buy-2026-12-03-001"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRampDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: The body, query or headers failed validation\n\n`provider_error`: The upstream provider refused the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused this order: check the amount, the network and the account.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`verification_required`: No verification has been started yet\n\n`idempotency_conflict`: This Idempotency-Key was already used for a different request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "verification_required": {
+                    "summary": "verification_required: No verification has been started yet",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_required",
+                      "error": "Conflict",
+                      "message": "Start a verification first: POST /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "idempotency_conflict": {
+                    "summary": "idempotency_conflict: This Idempotency-Key was already used for a different request",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "idempotency_conflict",
+                      "error": "Conflict",
+                      "message": "This Idempotency-Key was already used for a different ramp. Use a new key for a new request.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Open a purchase or a sale",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:ramps",
+            "limit": 10,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "onramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      },
+      "get": {
+        "description": "Your ramps on the key’s network, newest first, as last stored (a list never asks the partner; read one to refresh it). The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalRampsController_list_v1",
+        "parameters": [
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size: how many items to return (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "How many items to skip before this page (offset).",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampListEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List your purchases and sales",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/ramps/{id}": {
+      "get": {
+        "description": "One of your ramps on the key’s network, refreshed from the regional payments partner while it is open (at most every 15 seconds; the last known state while the partner cannot be reached). Another account’s or network’s ramp is a 404. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalRampsController_view_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the ramp.",
+            "schema": {
+              "example": "cmi8w3r5t0001l70g2y7c9d4e",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RampEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/ramps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read one purchase or sale",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/qr-payments/preview": {
+      "post": {
+        "description": "Decodes a merchant’s QR or payment key and prices it: the merchant, what they receive in local money, and what it costs in your stablecoin, held until `expiresAt`. Nothing is paid: show it, then pay it with `POST /v1/local-payments/qr-payments/{id}/pay`. Needs an `active` verification. `422 amount_required` for a QR or key with no amount of its own (send `amount`), `400 payment_destination_invalid` for one that cannot be paid. The shared public key is refused with `403 account_required`.\n\nRequires the `offramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalQrPaymentsController_preview_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewQrDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPaymentEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: The body, query or headers failed validation\n\n`payment_destination_invalid`: The QR or payment key cannot be paid\n\n`provider_error`: The upstream provider refused the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "payment_destination_invalid": {
+                    "summary": "payment_destination_invalid: The QR or payment key cannot be paid",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "payment_destination_invalid",
+                      "error": "Bad Request",
+                      "message": "This QR or payment key cannot be paid: it is unknown, expired or over the amount one payment may carry.",
+                      "path": "/v1/local-payments/qr-payments/preview",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused this payment: check the QR or key and the amount.",
+                      "path": "/v1/local-payments/qr-payments/preview",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`verification_required`: No verification has been started yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "verification_required": {
+                    "summary": "verification_required: No verification has been started yet",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_required",
+                      "error": "Conflict",
+                      "message": "Start a verification first: POST /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`amount_required`: The QR or key has no amount of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "amount_required": {
+                    "summary": "amount_required: The QR or key has no amount of its own",
+                    "value": {
+                      "statusCode": 422,
+                      "code": "amount_required",
+                      "error": "Unprocessable Entity",
+                      "message": "This QR has no amount of its own: preview it again with amount.",
+                      "path": "/v1/local-payments/qr-payments/preview",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Preview a QR or payment key",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:qr-preview",
+            "limit": 20,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "offramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      }
+    },
+    "/v1/local-payments/qr-payments/{id}/pay": {
+      "post": {
+        "description": "Pays a preview, once: calling it again answers the payment as it stands. The partner debits your stablecoin and pays the merchant; when the payment waits for it (`awaiting_deposit`), send the stablecoin to `deposit`. Follow it with `GET /v1/local-payments/qr-payments/{id}`. `409 payment_lock_expired` past `expiresAt` (preview it again). The shared public key is refused with `403 account_required`.\n\nRequires the `offramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalQrPaymentsController_pay_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the QR payment.",
+            "schema": {
+              "example": "cmi9a1b2c0001l70g3h4j5k6m",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPaymentEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`payment_destination_invalid`: The QR or payment key cannot be paid\n\n`provider_error`: The upstream provider refused the request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "payment_destination_invalid": {
+                    "summary": "payment_destination_invalid: The QR or payment key cannot be paid",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "payment_destination_invalid",
+                      "error": "Bad Request",
+                      "message": "This QR or payment key cannot be paid: it is unknown, expired or over the amount one payment may carry.",
+                      "path": "/v1/local-payments/qr-payments/preview",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused this payment: check the QR or key and the amount.",
+                      "path": "/v1/local-payments/qr-payments/cmi9a1b2c0001l70g3h4j5k6m/pay",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`payment_lock_expired`: The preview lapsed before it was paid\n\n`verification_required`: No verification has been started yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "payment_lock_expired": {
+                    "summary": "payment_lock_expired: The preview lapsed before it was paid",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "payment_lock_expired",
+                      "error": "Conflict",
+                      "message": "This preview has expired: preview the QR again to pay it.",
+                      "path": "/v1/local-payments/qr-payments/cmi9a1b2c0001l70g3h4j5k6m/pay",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "verification_required": {
+                    "summary": "verification_required: No verification has been started yet",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_required",
+                      "error": "Conflict",
+                      "message": "Start a verification first: POST /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Pay a previewed QR",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:qr-pay",
+            "limit": 10,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "offramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      }
+    },
+    "/v1/local-payments/qr-payments": {
+      "get": {
+        "description": "Your QR payments on the key’s network, previews included, newest first, as last stored (read one to refresh it). The shared public key is refused with `403 account_required`.\n\nRequires the `offramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalQrPaymentsController_list_v1",
+        "parameters": [
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size: how many items to return (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "How many items to skip before this page (offset).",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPaymentListEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List your QR payments",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "offramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/qr-payments/{id}": {
+      "get": {
+        "description": "One of your QR payments on the key’s network, refreshed from the regional payments partner while it is under way (at most every 15 seconds; the last known state while the partner cannot be reached). Another account’s or network’s payment is a 404. The shared public key is refused with `403 account_required`.\n\nRequires the `offramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalQrPaymentsController_view_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the QR payment.",
+            "schema": {
+              "example": "cmi9a1b2c0001l70g3h4j5k6m",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QrPaymentEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/qr-payments",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read one QR payment",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "offramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/accounts": {
+      "post": {
+        "description": "Opens a bank account of your own in `currency`: a CVU (ARS), a PIX key (BRL), a CLABE (MXN) or a Bre-B key (COP), which anyone can pay into from a bank or a payment app. Needs an `active` verification. One account per currency: asking again answers the one you hold (a `failed` one is opened again). It starts `pending` while the bank registers it; its `details` appear once it is `active`. `409 local_account_exists` when you already hold one in this currency outside this account. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:write` scope. The shared public key may call it.",
+        "operationId": "LocalAccountsController_open_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenLocalAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAccountEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: The body, query or headers failed validation\n\n`provider_error`: The upstream provider refused the request\n\n`identity_refused`: The person cannot be verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_error": {
+                    "summary": "provider_error: The upstream provider refused the request",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "provider_error",
+                      "error": "Bad Request",
+                      "message": "The regional payments partner refused to open this account.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "identity_refused": {
+                    "summary": "identity_refused: The person cannot be verified",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "identity_refused",
+                      "error": "Bad Request",
+                      "message": "This person cannot be verified for local payments.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`verification_required`: No verification has been started yet\n\n`local_account_exists`: The person already holds a local account in this currency elsewhere\n\n`identity_in_use`: The tax id or email belongs to another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "verification_required": {
+                    "summary": "verification_required: No verification has been started yet",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "verification_required",
+                      "error": "Conflict",
+                      "message": "Start a verification first: POST /v1/local-payments/verification.",
+                      "path": "/v1/local-payments/verification/documents",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "local_account_exists": {
+                    "summary": "local_account_exists: The person already holds a local account in this currency elsewhere",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "local_account_exists",
+                      "error": "Conflict",
+                      "message": "You already hold a local account in this currency, opened outside this Cosmos Pay account.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "identity_in_use": {
+                    "summary": "identity_in_use: The tax id or email belongs to another account",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "identity_in_use",
+                      "error": "Conflict",
+                      "message": "This tax id or email is already verified under another account. Sign in with that account.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`local_payments_unavailable`: Local payments cannot be served right now\n\n`misconfigured`: A server-side configuration error: retrying will not help",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "local_payments_unavailable": {
+                    "summary": "local_payments_unavailable: Local payments cannot be served right now",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "local_payments_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available right now: retry shortly.",
+                      "path": "/v1/local-payments/verification",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Local payments are not available on this deployment.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Open a local account",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "local-payments:accounts",
+            "limit": 5,
+            "windowMs": 60000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "onramp:write"
+        ],
+        "x-cosmos-upstream": [
+          "Regional payments partner"
+        ]
+      },
+      "get": {
+        "description": "Your local accounts on the key’s network, oldest first, as last stored (read one to refresh a `pending` one). The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalAccountsController_list_v1",
+        "parameters": [
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size: how many items to return (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "How many items to skip before this page (offset).",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAccountListEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List your local accounts",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/accounts/{id}": {
+      "get": {
+        "description": "One of your local accounts on the key’s network, refreshed from the regional payments partner while it is `pending` (at most every 15 seconds; the last known state while the partner cannot be reached). Another account’s or network’s is a 404. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalAccountsController_view_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the local account.",
+            "schema": {
+              "example": "cmi9a1b2c0001l70g3h4j5k6m",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAccountEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read one local account",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      }
+    },
+    "/v1/local-payments/accounts/{id}/transfers": {
+      "get": {
+        "description": "The money paid into (and out of) one of your local accounts, newest first, as the regional payments partner reported it; a return lowers `filledAmount`, and a full one makes the transfer `cancelled`. Of the other side, only the last four characters of its account are kept. The shared public key is refused with `403 account_required`.\n\nRequires the `onramp:read` scope. The shared public key may call it.",
+        "operationId": "LocalAccountsController_transfers_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the local account.",
+            "schema": {
+              "example": "cmi9a1b2c0001l70g3h4j5k6m",
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size: how many items to return (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "How many items to skip before this page (offset).",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalAccountTransferListEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway\n\n`account_required`: The shared public key cannot hold a bank transfer account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "account_required": {
+                    "summary": "account_required: The shared public key cannot hold a bank transfer account",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "account_required",
+                      "error": "Forbidden",
+                      "message": "Local payments need a Cosmos Pay account: sign in to use your own API key.",
+                      "path": "/v1/local-payments/accounts",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List a local account’s transfers",
+        "tags": [
+          "local-payments"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-scopes": [
+          "onramp:read"
+        ]
+      }
+    },
     "/v1/protected-payments": {
       "post": {
         "description": "Creates a protected payment in USDC on the key’s network, with the release model and the deadline policy of your choice, and answers `checkoutUrl`, the page to send the buyer. Nothing happens on-chain yet: the contract is deployed when the buyer first funds it. Emits `PROTECTED_PAYMENT_CREATED`; the same `Idempotency-Key` with the same request returns the stored payment.\n\nRequires the `payments:write` scope.",
@@ -23007,6 +25490,452 @@
           "payments:write"
         ]
       }
+    },
+    "/v1/checkout/sessions": {
+      "post": {
+        "description": "Creates a purchase to be paid to your wallet (`destination` on `chain`, in `amount` of the asset) and the payment intent behind its `crypto` method: send the buyer to `url`. It ends `completed` when paid, with `CHECKOUT_SESSION_COMPLETED`, or `expired` at `expiresAt` (never later than its payment intent), with `CHECKOUT_SESSION_EXPIRED`; a payment that still lands after that completes it. The same `Idempotency-Key` with the same terms answers the same session, with other terms `409 idempotency_conflict`.\n\nRequires the `payments:write` scope.",
+        "operationId": "CheckoutSessionsController_create_v1",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional, at most 128 characters. A retry with the same key and the same terms returns the same session; other terms are 409 idempotency_conflict.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "order_1234"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCheckoutSessionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSessionEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`validation_failed`: the body failed validation (an address for another network, an http URL, a description on more than one line). `invalid_amount`: more decimals than the asset has, or not above zero. `network_unsupported` and `asset_unsupported`: as `POST /v1/payment-intents/pay` answers them for the same network and asset.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "amount must be a positive decimal string",
+                        "destination must be a valid Stellar public key"
+                      ],
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "invalid_amount": {
+                    "summary": "invalid_amount: Not a Stellar amount, or not greater than zero",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "invalid_amount",
+                      "error": "Bad Request",
+                      "message": "Deposit amounts must be greater than zero",
+                      "path": "/v1/liquidity-pools/deposit",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "network_unsupported": {
+                    "summary": "network_unsupported: Cross-chain swaps settle on mainnet only; a dev key cannot open one",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "network_unsupported",
+                      "error": "Bad Request",
+                      "message": "Cross-chain swaps run on mainnet only: the cross-chain route has no test network. Use a prod API key.",
+                      "path": "/v1/cross-chain-swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "asset_unsupported": {
+                    "summary": "asset_unsupported: The cross-chain route cannot swap this asset on the named chain",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "asset_unsupported",
+                      "error": "Bad Request",
+                      "message": "The cross-chain route does not support asset \"yXLM\" on stellar. GET /v1/cross-chain-swaps/assets lists the ones it does.",
+                      "path": "/v1/cross-chain-swaps/quote",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "`idempotency_conflict`: This Idempotency-Key was already used for a different request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "idempotency_conflict": {
+                    "summary": "idempotency_conflict: This Idempotency-Key was already used for a different request",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "idempotency_conflict",
+                      "error": "Conflict",
+                      "message": "This Idempotency-Key was already used for a checkout session with other terms.",
+                      "path": "/v1/checkout/sessions",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "502": {
+            "$ref": "#/components/responses/UpstreamError"
+          },
+          "503": {
+            "description": "`provider_unavailable`: a chain node or the cross-chain route is down; retry with the same `Idempotency-Key`. `misconfigured`: as `POST /v1/payment-intents/pay`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable: The upstream provider could not be reached, or timed out",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "provider_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "Could not reach the payment provider.",
+                      "path": "/v1/onramp/quotes",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "misconfigured": {
+                    "summary": "misconfigured: A server-side configuration error: retrying will not help",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "misconfigured",
+                      "error": "Service Unavailable",
+                      "message": "Fiat is not configured on this deployment (prod).",
+                      "path": "/v1/onramp/quotes",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "$ref": "#/components/responses/UpstreamTimeout"
+          }
+        },
+        "summary": "Create a checkout session",
+        "tags": [
+          "checkout-sessions"
+        ],
+        "x-cosmos-scopes": [
+          "payments:write"
+        ],
+        "x-cosmos-upstream": [
+          "Solana",
+          "Monad",
+          "Arc",
+          "Cross-chain route"
+        ]
+      },
+      "get": {
+        "description": "Your checkout sessions on the key’s network, newest first, as stored (read one to see a payment that just landed). Paginated with `take` and `skip`.\n\nRequires the `payments:read` scope.",
+        "operationId": "CheckoutSessionsController_findAll_v1",
+        "parameters": [
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Page size: how many items to return (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "How many items to skip before this page (offset).",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSessionListEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "List your checkout sessions",
+        "tags": [
+          "checkout-sessions"
+        ],
+        "x-cosmos-scopes": [
+          "payments:read"
+        ]
+      }
+    },
+    "/v1/checkout/sessions/{id}": {
+      "get": {
+        "description": "One of your checkout sessions on the key’s network, completed first if its payment intent settled (and `CHECKOUT_SESSION_COMPLETED` sent). Another account’s or network’s is a 404.\n\nRequires the `payments:read` scope.",
+        "operationId": "CheckoutSessionsController_findOne_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the checkout session (a uuid).",
+            "schema": {
+              "example": "0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSessionEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read one checkout session",
+        "tags": [
+          "checkout-sessions"
+        ],
+        "x-cosmos-scopes": [
+          "payments:read"
+        ]
+      }
+    },
+    "/v1/checkout/sessions/{id}/expire": {
+      "post": {
+        "description": "Ends an open session before its time (the order was cancelled): cancels its payment intent so it can no longer be paid, marks it `expired` and sends `CHECKOUT_SESSION_EXPIRED`. A session already paid answers `completed`, and one already expired, as it stands.\n\nRequires the `payments:write` scope.",
+        "operationId": "CheckoutSessionsController_expire_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Cosmos Pay id of the checkout session (a uuid).",
+            "schema": {
+              "example": "0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutSessionEntity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Expire a checkout session",
+        "tags": [
+          "checkout-sessions"
+        ],
+        "x-cosmos-scopes": [
+          "payments:write"
+        ]
+      }
+    },
+    "/v1/payment-links/checkout-sessions/{id}": {
+      "get": {
+        "description": "For the hosted checkout page: what the buyer pays, the ways to pay it (`methods`, each with its page) and where to send them after (`successUrl`, `cancelUrl`), with the live status to poll. Called without an API key: the session’s id is the capability. Nothing about the merchant’s account, wallet or `reference` is returned. Answered with `Cache-Control: no-store` and budgeted per client address.",
+        "operationId": "CheckoutPagesController_findOne_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "The checkout session id (a uuid).",
+            "schema": {
+              "example": "0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicCheckoutSessionEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "404": {
+            "description": "No checkout session has this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "not_found": {
+                    "summary": "not_found: No checkout session has this id",
+                    "value": {
+                      "statusCode": 404,
+                      "code": "not_found",
+                      "error": "Not Found",
+                      "message": "Checkout session not found",
+                      "path": "/v1/payment-links/checkout-sessions/0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "summary": "Read a checkout session as its buyer sees it (no API key)",
+        "tags": [
+          "checkout-pages"
+        ],
+        "x-cosmos-public": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "payment-links-checkout:read",
+            "limit": 60,
+            "windowMs": 60000
+          }
+        ],
+        "security": []
+      }
     }
   },
   "info": {
@@ -23023,6 +25952,14 @@
     {
       "name": "payment-intents",
       "description": "Request a Stellar payment, then watch it settle."
+    },
+    {
+      "name": "checkout-sessions",
+      "description": "A purchase paid to your wallet, offered to the buyer in every way you can be paid, reported with one webhook."
+    },
+    {
+      "name": "checkout-pages",
+      "description": "A checkout session as its buyer sees it, read without an API key (for the hosted checkout page)."
     },
     {
       "name": "payment-links",
@@ -23075,6 +26012,10 @@
     {
       "name": "bank-transfers",
       "description": "Charges in pesos paid by bank transfer: your bank transfer account, opened in your name and verified on a hosted form, which payers of your QR charges transfer to."
+    },
+    {
+      "name": "local-payments",
+      "description": "Local money in Latin America through the regional payments partner. Verify the account holder once (their country, tax id and identity document) and read where the verification stands."
     },
     {
       "name": "offramp",
@@ -30694,7 +33635,9 @@
                 "PROTECTED_PAYMENT_RESOLVED",
                 "PROTECTED_PAYMENT_DEADLINE_PASSED",
                 "PROTECTED_PAYMENT_EXPIRED",
-                "PROTECTED_PAYMENT_CANCELLED"
+                "PROTECTED_PAYMENT_CANCELLED",
+                "CHECKOUT_SESSION_COMPLETED",
+                "CHECKOUT_SESSION_EXPIRED"
               ]
             }
           }
@@ -30781,7 +33724,9 @@
                 "PROTECTED_PAYMENT_RESOLVED",
                 "PROTECTED_PAYMENT_DEADLINE_PASSED",
                 "PROTECTED_PAYMENT_EXPIRED",
-                "PROTECTED_PAYMENT_CANCELLED"
+                "PROTECTED_PAYMENT_CANCELLED",
+                "CHECKOUT_SESSION_COMPLETED",
+                "CHECKOUT_SESSION_EXPIRED"
               ]
             }
           },
@@ -30893,7 +33838,9 @@
                 "PROTECTED_PAYMENT_RESOLVED",
                 "PROTECTED_PAYMENT_DEADLINE_PASSED",
                 "PROTECTED_PAYMENT_EXPIRED",
-                "PROTECTED_PAYMENT_CANCELLED"
+                "PROTECTED_PAYMENT_CANCELLED",
+                "CHECKOUT_SESSION_COMPLETED",
+                "CHECKOUT_SESSION_EXPIRED"
               ]
             }
           },
@@ -31017,7 +33964,9 @@
                 "PROTECTED_PAYMENT_RESOLVED",
                 "PROTECTED_PAYMENT_DEADLINE_PASSED",
                 "PROTECTED_PAYMENT_EXPIRED",
-                "PROTECTED_PAYMENT_CANCELLED"
+                "PROTECTED_PAYMENT_CANCELLED",
+                "CHECKOUT_SESSION_COMPLETED",
+                "CHECKOUT_SESSION_EXPIRED"
               ]
             }
           }
@@ -31127,7 +34076,9 @@
               "PROTECTED_PAYMENT_RESOLVED",
               "PROTECTED_PAYMENT_DEADLINE_PASSED",
               "PROTECTED_PAYMENT_EXPIRED",
-              "PROTECTED_PAYMENT_CANCELLED"
+              "PROTECTED_PAYMENT_CANCELLED",
+              "CHECKOUT_SESSION_COMPLETED",
+              "CHECKOUT_SESSION_EXPIRED"
             ],
             "example": "PAYMENT_INTENT_SUCCEEDED",
             "description": "Type of the event delivered."
@@ -39073,6 +42024,1309 @@
           "expiresAt"
         ]
       },
+      "VerificationTaskEntity": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "example": "identity_document",
+            "enum": [
+              "email_validation",
+              "identity_declaration",
+              "personal_data",
+              "personal_data_accounts",
+              "terms_acceptance",
+              "political_exposure",
+              "security_validation",
+              "bank_account",
+              "fep_documentation",
+              "pep_documentation",
+              "identity_document",
+              "selfie",
+              "liveness"
+            ]
+          },
+          "required": {
+            "type": "boolean",
+            "example": true,
+            "description": "Whether the person must complete it before operating."
+          },
+          "status": {
+            "type": "string",
+            "example": "pending",
+            "enum": [
+              "pending",
+              "in_progress",
+              "failed",
+              "completed",
+              "expired"
+            ]
+          }
+        },
+        "description": "One step of the person’s verification at the regional payments partner.",
+        "required": [
+          "task",
+          "required",
+          "status"
+        ]
+      },
+      "VerificationEntity": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "onboarding",
+            "enum": [
+              "none",
+              "onboarding",
+              "active",
+              "inactive"
+            ],
+            "description": "`none` until a verification is started, `onboarding` while required tasks are left (see `pendingTasks`), `active` once the person may operate, `inactive` when the partner disabled them (a politically exposed person waiting for documentation reads the same)."
+          },
+          "country": {
+            "type": "string",
+            "example": "AR",
+            "enum": [
+              "AR",
+              "BO",
+              "BR",
+              "CL",
+              "CO",
+              "CR",
+              "GT",
+              "MX",
+              "PA",
+              "PE",
+              "PH",
+              "PY"
+            ],
+            "nullable": true,
+            "description": "The country it was started for; null with `none`."
+          },
+          "taxIdHint": {
+            "type": "object",
+            "example": "006",
+            "nullable": true,
+            "description": "The last three digits of the tax id; null with `none`."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationTaskEntity"
+            }
+          },
+          "pendingTasks": {
+            "example": [
+              "identity_document"
+            ],
+            "description": "The required tasks not yet completed. `identity_document` is done by uploading both sides of the document (`POST /v1/local-payments/verification/documents`).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "object",
+            "example": "2026-12-03T12:00:00.000Z",
+            "nullable": true,
+            "description": "When this last changed; null with `none`."
+          }
+        },
+        "description": "Where the account holder’s identity verification stands on the key’s network. The partner runs it; this mirrors what it reported.",
+        "required": [
+          "status",
+          "tasks",
+          "pendingTasks"
+        ]
+      },
+      "VerificationAddressDto": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "type": "string",
+            "example": "Av. Siempre Viva",
+            "description": "The street."
+          },
+          "numeration": {
+            "type": "string",
+            "example": "742",
+            "description": "The street number."
+          },
+          "floor": {
+            "type": "string",
+            "example": "3",
+            "description": "The floor."
+          },
+          "apartment": {
+            "type": "string",
+            "example": "B",
+            "description": "The apartment."
+          },
+          "locality": {
+            "type": "string",
+            "example": "Palermo",
+            "description": "The city or locality."
+          },
+          "province": {
+            "type": "string",
+            "example": "Buenos Aires",
+            "description": "The province or state."
+          },
+          "postalCode": {
+            "type": "string",
+            "example": "1425",
+            "description": "The postal code."
+          }
+        },
+        "description": "The person’s home address.",
+        "required": [
+          "street"
+        ]
+      },
+      "VerificationPersonalDataDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Ana",
+            "description": "Given names, as on the document."
+          },
+          "surname": {
+            "type": "string",
+            "example": "García",
+            "description": "Surnames, as on the document."
+          },
+          "sex": {
+            "type": "string",
+            "example": "F",
+            "enum": [
+              "F",
+              "M",
+              "X"
+            ],
+            "description": "As on the document."
+          },
+          "work": {
+            "type": "string",
+            "example": "Software developer",
+            "description": "Occupation, free text."
+          },
+          "birthDate": {
+            "type": "string",
+            "example": "1990-01-31",
+            "description": "Date of birth, `YYYY-MM-DD`."
+          },
+          "phoneNumber": {
+            "type": "string",
+            "example": "+5491123456789",
+            "description": "Phone number."
+          },
+          "nationality": {
+            "type": "string",
+            "example": "Argentina",
+            "description": "Nationality, the country’s full name."
+          },
+          "maritalStatus": {
+            "type": "string",
+            "example": "Soltero",
+            "enum": [
+              "Soltero",
+              "Casado",
+              "Divorciado",
+              "Viudo",
+              "Otros"
+            ],
+            "description": "Marital status, in the partner’s own words."
+          },
+          "isPep": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether the person is a politically exposed person. `true` is final: a PEP needs proof of funds before operating."
+          },
+          "isFep": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether the person is a foreign politically exposed person."
+          },
+          "isFacta": {
+            "type": "boolean",
+            "example": false,
+            "description": "Whether the person is a United States person for FATCA."
+          },
+          "address": {
+            "$ref": "#/components/schemas/VerificationAddressDto"
+          }
+        },
+        "description": "The person’s own data and declarations. In Argentina most of it is read from official records by the tax id, so it may be left out; elsewhere the partner may ask for it before the person can operate (`pendingTasks`).",
+        "required": [
+          "name",
+          "surname",
+          "sex",
+          "work",
+          "birthDate",
+          "phoneNumber",
+          "nationality",
+          "maritalStatus",
+          "isPep",
+          "isFep",
+          "isFacta"
+        ]
+      },
+      "StartVerificationDto": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "example": "AR",
+            "enum": [
+              "AR",
+              "BO",
+              "BR",
+              "CL",
+              "CO",
+              "CR",
+              "GT",
+              "MX",
+              "PA",
+              "PE",
+              "PH",
+              "PY"
+            ],
+            "description": "The country whose local money the person will use (ISO 3166-1 alpha-2)."
+          },
+          "taxId": {
+            "type": "string",
+            "example": "20-12345678-6",
+            "description": "The person’s national tax id in that country (a CUIT/CUIL in Argentina, a CPF in Brazil), with or without dots, dashes or spaces."
+          },
+          "email": {
+            "type": "string",
+            "example": "ana@example.com",
+            "description": "The person’s email, printable ASCII only. One person per email."
+          },
+          "personalData": {
+            "$ref": "#/components/schemas/VerificationPersonalDataDto"
+          }
+        },
+        "description": "Who is being verified: one person, by their country, tax id and email. Sent to the regional payments partner; only the country and the last three digits of the tax id are kept here.",
+        "required": [
+          "country",
+          "taxId",
+          "email"
+        ]
+      },
+      "DocumentUploadDto": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "type": "string",
+            "example": "FRONT",
+            "enum": [
+              "FRONT",
+              "BACK"
+            ]
+          },
+          "fileName": {
+            "type": "string",
+            "example": "dni-front.jpg",
+            "description": "The file’s name: letters, digits, dots, dashes or underscores, ending in `.jpg`, `.jpeg`, `.png`, `.pdf`, `.heic` or `.webp` (the extension must be the file’s)."
+          }
+        },
+        "description": "One side of the identity document. Send `FRONT` and `BACK`; a one-page document (a passport) sends the same image as both.",
+        "required": [
+          "side",
+          "fileName"
+        ]
+      },
+      "DocumentUploadEntity": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "type": "string",
+            "example": "FRONT",
+            "enum": [
+              "FRONT",
+              "BACK"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "example": "PUT",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "uploadUrl": {
+            "type": "string",
+            "example": "https://storage.example.com/documents/upload?signature=abc",
+            "description": "A one-time link; ask for a new one for every attempt."
+          },
+          "expiresInSeconds": {
+            "type": "number",
+            "example": 90
+          }
+        },
+        "description": "Where to upload one side of the identity document: `PUT` the file’s bytes to `uploadUrl` within `expiresInSeconds`. The file goes straight to the partner, never through Cosmos Pay.",
+        "required": [
+          "side",
+          "method",
+          "uploadUrl",
+          "expiresInSeconds"
+        ]
+      },
+      "RampQuoteEntity": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "type": "string",
+            "example": "buy",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDC",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "CLP",
+              "PEN",
+              "COP"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "example": "1215.5",
+            "description": "Local money per stablecoin, with your fees when your verification exists: what a purchase pays, or what a sale receives."
+          },
+          "fiatAmount": {
+            "type": "string",
+            "example": "15000",
+            "description": "The local money side."
+          },
+          "tokenAmount": {
+            "type": "string",
+            "example": "12.3406",
+            "description": "The stablecoin side."
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          }
+        },
+        "description": "The current price of an order and its other side. Indicative: the order prices again when it runs.",
+        "required": [
+          "side",
+          "asset",
+          "currency",
+          "price",
+          "fiatAmount",
+          "tokenAmount",
+          "at"
+        ]
+      },
+      "RampPayoutDto": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "example": "0000003100010000000001",
+            "description": "The account, by the rail: a CBU, CVU or alias (ARS), a PIX key (BRL), a CLABE (MXN), an account number (CLP, PEN) or a BRE-B key (COP)."
+          },
+          "network": {
+            "type": "string",
+            "example": "BANK_TRANSFER",
+            "enum": [
+              "BANK_TRANSFER",
+              "PIX",
+              "SPEI",
+              "BREB"
+            ],
+            "description": "The rail. Defaults to the currency’s own (`BANK_TRANSFER` for ARS, CLP and PEN, `PIX` for BRL, `SPEI` for MXN, `BREB` for COP); COP may also name `BANK_TRANSFER`."
+          },
+          "bankCode": {
+            "type": "string",
+            "example": "012",
+            "description": "The bank’s code: required for CLP."
+          },
+          "accountType": {
+            "type": "string",
+            "example": "CHECKING",
+            "enum": [
+              "SAVINGS",
+              "CHECKING",
+              "DEBIT",
+              "PHONE",
+              "VISTA",
+              "MASTER",
+              "RUT"
+            ],
+            "description": "The account’s type: required for CLP."
+          }
+        },
+        "description": "The person’s own account the local money of a sale is paid to. The partner checks it is in their name; only its last four characters are kept.",
+        "required": [
+          "address"
+        ]
+      },
+      "OpenRampDto": {
+        "type": "object",
+        "properties": {
+          "side": {
+            "type": "string",
+            "example": "buy",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDC",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "CLP",
+              "PEN",
+              "COP"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "15000",
+            "description": "The amount, a decimal string, in the unit `amountUnit` names: local money with at most 2 decimals, the stablecoin with at most 6."
+          },
+          "amountUnit": {
+            "type": "string",
+            "example": "fiat",
+            "enum": [
+              "fiat",
+              "token"
+            ],
+            "default": "fiat",
+            "description": "`fiat`: `amount` is local money; `token`: `amount` is the stablecoin."
+          },
+          "network": {
+            "type": "string",
+            "example": "SOLANA",
+            "enum": [
+              "STELLAR",
+              "SOLANA",
+              "ETHEREUM",
+              "POLYGON",
+              "BASE",
+              "ARBITRUM",
+              "BINANCE",
+              "TRON"
+            ],
+            "description": "The network the stablecoin is delivered on (a purchase) or sent from (a sale). Not every stablecoin is on every network, and a sale cannot be funded on `STELLAR` yet."
+          },
+          "address": {
+            "type": "string",
+            "example": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+            "description": "A purchase only: the account on `network` the stablecoin is delivered to, normally your own wallet’s."
+          },
+          "payout": {
+            "$ref": "#/components/schemas/RampPayoutDto"
+          }
+        },
+        "description": "A purchase (local money in, the stablecoin out to `address`) or a sale (the stablecoin in, local money out to `payout`), for the verified account holder.",
+        "required": [
+          "side",
+          "asset",
+          "currency",
+          "amount",
+          "network"
+        ]
+      },
+      "RampPayoutEntity": {
+        "type": "object",
+        "properties": {
+          "network": {
+            "type": "string",
+            "example": "BANK_TRANSFER",
+            "enum": [
+              "BANK_TRANSFER",
+              "PIX",
+              "SPEI",
+              "BREB"
+            ]
+          },
+          "accountHint": {
+            "type": "string",
+            "example": "0001",
+            "description": "The account’s last four characters."
+          }
+        },
+        "description": "The account a sale is paid out to.",
+        "required": [
+          "network",
+          "accountHint"
+        ]
+      },
+      "RampDepositEntity": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "fiat",
+            "enum": [
+              "fiat",
+              "crypto"
+            ],
+            "description": "`fiat`: transfer local money to `address` (a bank account, alias or payment code). `crypto`: send the stablecoin on `network` to `address`."
+          },
+          "asset": {
+            "type": "string",
+            "example": "ARS",
+            "description": "What to send: the currency or the stablecoin."
+          },
+          "amount": {
+            "type": "object",
+            "example": "15000",
+            "nullable": true,
+            "description": "How much to send; null until priced."
+          },
+          "address": {
+            "type": "string",
+            "example": "0000003100099999999999"
+          },
+          "alias": {
+            "type": "object",
+            "example": "cosmos.ana.ars",
+            "nullable": true
+          },
+          "network": {
+            "type": "string",
+            "example": null,
+            "nullable": true,
+            "enum": [
+              "STELLAR",
+              "SOLANA",
+              "ETHEREUM",
+              "POLYGON",
+              "BASE",
+              "ARBITRUM",
+              "BINANCE",
+              "TRON"
+            ],
+            "description": "The network to send the stablecoin on; null for local money."
+          },
+          "expiresAt": {
+            "type": "object",
+            "example": "2026-12-03T16:00:00.000Z",
+            "nullable": true,
+            "description": "Until when the deposit is awaited, when the partner says."
+          }
+        },
+        "description": "Where to send the money for a ramp to go ahead.",
+        "required": [
+          "kind",
+          "asset",
+          "address"
+        ]
+      },
+      "RampEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cmi8w3r5t0001l70g2y7c9d4e"
+          },
+          "side": {
+            "type": "string",
+            "example": "buy",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "awaiting_deposit",
+            "enum": [
+              "creating",
+              "awaiting_deposit",
+              "processing",
+              "completed",
+              "cancelled"
+            ],
+            "description": "`creating` until the partner answers, `awaiting_deposit` while it waits for the money at `deposit`, `processing` once it arrived, then `completed` or `cancelled` (money that arrived is refunded by the partner)."
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDC",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "CLP",
+              "PEN",
+              "COP"
+            ]
+          },
+          "network": {
+            "type": "string",
+            "example": "SOLANA",
+            "enum": [
+              "STELLAR",
+              "SOLANA",
+              "ETHEREUM",
+              "POLYGON",
+              "BASE",
+              "ARBITRUM",
+              "BINANCE",
+              "TRON"
+            ]
+          },
+          "address": {
+            "type": "object",
+            "example": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+            "nullable": true,
+            "description": "A purchase: where the stablecoin is delivered."
+          },
+          "payout": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RampPayoutEntity"
+              }
+            ]
+          },
+          "amountUnit": {
+            "type": "string",
+            "example": "fiat",
+            "enum": [
+              "fiat",
+              "token"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "15000",
+            "description": "The amount asked, in `amountUnit`."
+          },
+          "fiatAmount": {
+            "type": "object",
+            "example": "15000",
+            "nullable": true
+          },
+          "tokenAmount": {
+            "type": "object",
+            "example": "12.3406",
+            "nullable": true
+          },
+          "price": {
+            "type": "object",
+            "example": "1215.5",
+            "nullable": true
+          },
+          "deposit": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RampDepositEntity"
+              }
+            ]
+          },
+          "errorCodes": {
+            "example": [],
+            "description": "The partner’s error codes for a failing step (`C3`), for support. Empty while healthy.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:00:05.000Z"
+          }
+        },
+        "description": "A purchase or a sale of a stablecoin for local money, run by the regional payments partner.",
+        "required": [
+          "id",
+          "side",
+          "status",
+          "asset",
+          "currency",
+          "network",
+          "amountUnit",
+          "amount",
+          "errorCodes",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "RampListEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RampEntity"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "take": {
+            "type": "number",
+            "example": 20
+          },
+          "skip": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "take",
+          "skip"
+        ]
+      },
+      "PreviewQrDto": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "example": "00020101021140200010com.yacare02022350150011336972350495204739953030325802AR5910HAVANNA SA6012BUENOS AIRES81220010com.yacare0204Y2156304E401",
+            "description": "The QR’s text as scanned (QR 3.0, PIX copy-and-paste, Bre-B, Peru, Paraguay, Bolivia), or a payment key: a PIX key, a Bre-B key, a Peruvian phone, a Paraguayan alias. Only its SHA-256 is kept."
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDT",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "network": {
+            "type": "string",
+            "example": "SOLANA",
+            "enum": [
+              "STELLAR",
+              "SOLANA",
+              "ETHEREUM",
+              "POLYGON",
+              "BASE",
+              "ARBITRUM",
+              "BINANCE",
+              "TRON"
+            ],
+            "description": "The network you send the stablecoin from, when the payment waits for it. Not `STELLAR` yet."
+          },
+          "amount": {
+            "type": "string",
+            "example": "15000",
+            "description": "Local money, for a QR or key with no amount of its own (an open-amount QR, a PIX key, a phone, an alias). At most 2 decimals."
+          },
+          "country": {
+            "type": "string",
+            "example": "CO",
+            "enum": [
+              "AR",
+              "BR",
+              "CO",
+              "PE",
+              "PY",
+              "BO"
+            ],
+            "description": "The country, for a key that does not say it: required for a Bre-B email key (`CO`) and a Paraguayan CI, RUC or email alias (`PY`)."
+          },
+          "phoneNetwork": {
+            "type": "string",
+            "example": "YAPE",
+            "enum": [
+              "YAPE",
+              "PLIN"
+            ],
+            "description": "A Peruvian phone: the wallet it is paid through."
+          }
+        },
+        "description": "A merchant’s QR or payment key to pay in local money, and the stablecoin to pay it with.",
+        "required": [
+          "destination",
+          "asset",
+          "network"
+        ]
+      },
+      "QrRecipientEntity": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "object",
+            "example": "HAVANNA SA",
+            "nullable": true
+          },
+          "taxIdHint": {
+            "type": "object",
+            "example": "678",
+            "nullable": true,
+            "description": "The last three digits of the merchant’s tax id."
+          }
+        },
+        "description": "The merchant the QR or key pays, as the partner decoded it."
+      },
+      "QrDepositEntity": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "string",
+            "example": "USDT",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "amount": {
+            "type": "object",
+            "example": "12",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "example": "7xDepositAddressOfThePerson"
+          },
+          "network": {
+            "type": "string",
+            "example": "SOLANA",
+            "enum": [
+              "STELLAR",
+              "SOLANA",
+              "ETHEREUM",
+              "POLYGON",
+              "BASE",
+              "ARBITRUM",
+              "BINANCE",
+              "TRON"
+            ]
+          }
+        },
+        "description": "Where to send the stablecoin while the payment waits for it: your own deposit address at the partner, on the network you chose.",
+        "required": [
+          "asset",
+          "address",
+          "network"
+        ]
+      },
+      "QrPaymentEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cmi9a1b2c0001l70g3h4j5k6m"
+          },
+          "status": {
+            "type": "string",
+            "example": "previewed",
+            "enum": [
+              "previewed",
+              "expired",
+              "creating",
+              "awaiting_deposit",
+              "processing",
+              "completed",
+              "cancelled"
+            ],
+            "description": "`previewed` until paid (`expired` past `expiresAt`), then `creating`, `awaiting_deposit` (send the stablecoin to `deposit`), `processing`, `completed` or `cancelled` (a full refund reads `cancelled` too)."
+          },
+          "rail": {
+            "type": "object",
+            "example": "QR3",
+            "nullable": true,
+            "description": "The rail the partner pays it through."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/QrRecipientEntity"
+          },
+          "localCurrency": {
+            "type": "object",
+            "example": "ARS",
+            "nullable": true
+          },
+          "localAmount": {
+            "type": "object",
+            "example": "15000",
+            "nullable": true,
+            "description": "What the merchant receives."
+          },
+          "asset": {
+            "type": "string",
+            "example": "USDT",
+            "enum": [
+              "USDC",
+              "USDT"
+            ]
+          },
+          "assetAmount": {
+            "type": "object",
+            "example": "12",
+            "nullable": true,
+            "description": "What it costs in the stablecoin."
+          },
+          "price": {
+            "type": "object",
+            "example": "1250.5",
+            "nullable": true
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:04:30.000Z",
+            "description": "Until when the preview may be paid at this price."
+          },
+          "deposit": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QrDepositEntity"
+              }
+            ]
+          },
+          "refundedAmount": {
+            "type": "object",
+            "example": null,
+            "nullable": true,
+            "description": "What the merchant’s side refunded, in the stablecoin."
+          },
+          "errorCodes": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          }
+        },
+        "description": "A merchant’s QR or payment key paid in local money from your stablecoin, through the regional payments partner.",
+        "required": [
+          "id",
+          "status",
+          "recipient",
+          "asset",
+          "expiresAt",
+          "errorCodes",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "QrPaymentListEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QrPaymentEntity"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "take": {
+            "type": "number",
+            "example": 20
+          },
+          "skip": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "required": [
+          "data",
+          "total",
+          "take",
+          "skip"
+        ]
+      },
+      "OpenLocalAccountDto": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "COP"
+            ],
+            "description": "ARS (a CVU, Argentina), BRL (a PIX key, Brazil), MXN (a CLABE, Mexico) or COP (a Bre-B key, Colombia)."
+          }
+        },
+        "description": "The local currency to open a bank account of your own in.",
+        "required": [
+          "currency"
+        ]
+      },
+      "LocalAccountDetailsEntity": {
+        "type": "object",
+        "properties": {
+          "rail": {
+            "type": "object",
+            "example": "BANK_TRANSFER",
+            "nullable": true,
+            "description": "The network it is reached on: `BANK_TRANSFER` (a CVU), `PIX`, `BREB`, or the bank behind a CLABE."
+          },
+          "address": {
+            "type": "string",
+            "example": "0000003100098765432100",
+            "description": "The CVU, PIX key, CLABE or Bre-B key."
+          },
+          "alias": {
+            "type": "object",
+            "example": "ANA.COSMOS.ARS",
+            "nullable": true
+          },
+          "qrCode": {
+            "type": "object",
+            "example": "00020126580014br.gov.bcb.pix0136a1b2c3d4",
+            "nullable": true,
+            "description": "Brazil: a static PIX copy-and-paste code with no amount, to show as a QR."
+          }
+        },
+        "description": "What you share to be paid into a local account: its account number or key, its alias and, in Brazil, its PIX code.",
+        "required": [
+          "address"
+        ]
+      },
+      "LocalAccountEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cmi9a1b2c0001l70g3h4j5k6m"
+          },
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "COP"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "active",
+            "enum": [
+              "pending",
+              "active",
+              "failed",
+              "inactive"
+            ],
+            "description": "`pending` while the bank registers it, `active` (it receives money), `failed` (open it again to retry) or `inactive` (closed)."
+          },
+          "details": {
+            "nullable": true,
+            "description": "Null until the account is `active`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/LocalAccountDetailsEntity"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-03T15:00:05.000Z"
+          }
+        },
+        "description": "A bank account of your own in local money, opened through the regional payments partner.",
+        "required": [
+          "id",
+          "currency",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "LocalAccountListEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalAccountEntity"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "take": {
+            "type": "number",
+            "example": 20
+          },
+          "skip": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "description": "A page of your local accounts.",
+        "required": [
+          "data",
+          "total",
+          "take",
+          "skip"
+        ]
+      },
+      "LocalAccountTransferEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cmi9a1b2c0002l70g3h4j5k6n"
+          },
+          "direction": {
+            "type": "string",
+            "example": "deposit",
+            "enum": [
+              "deposit",
+              "withdrawal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "completed",
+            "enum": [
+              "pending",
+              "completed",
+              "cancelled"
+            ],
+            "description": "`pending`, `completed` (a partial return keeps it `completed` with a lower `filledAmount`) or `cancelled` (rejected, or returned in full)."
+          },
+          "currency": {
+            "type": "string",
+            "example": "ARS",
+            "enum": [
+              "ARS",
+              "BRL",
+              "MXN",
+              "COP"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "50000"
+          },
+          "filledAmount": {
+            "type": "string",
+            "example": "50000",
+            "description": "What is still delivered after returns."
+          },
+          "counterpartyHint": {
+            "type": "object",
+            "example": "5678",
+            "nullable": true,
+            "description": "The last four characters of the other side’s account."
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-03T15:10:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-03T15:10:05.000Z"
+          }
+        },
+        "description": "Money into or out of a local account. Of the other side, only the last four characters of its account are kept.",
+        "required": [
+          "id",
+          "direction",
+          "status",
+          "currency",
+          "amount",
+          "filledAmount",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "LocalAccountTransferListEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocalAccountTransferEntity"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "take": {
+            "type": "number",
+            "example": 20
+          },
+          "skip": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "description": "A page of a local account’s transfers.",
+        "required": [
+          "data",
+          "total",
+          "take",
+          "skip"
+        ]
+      },
       "CreateProtectedPaymentDto": {
         "type": "object",
         "properties": {
@@ -41857,6 +46111,422 @@
           "ciphertext"
         ]
       },
+      "CreateCheckoutSessionDto": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "enum": [
+              "stellar",
+              "solana",
+              "monad",
+              "arc",
+              "eth",
+              "base",
+              "arb",
+              "op",
+              "bsc",
+              "pol",
+              "avax",
+              "gnosis",
+              "bera",
+              "scroll",
+              "xlayer",
+              "abs",
+              "plasma",
+              "hood",
+              "hypercore",
+              "btc",
+              "ltc",
+              "doge",
+              "bch",
+              "dash",
+              "zec",
+              "xrp",
+              "tron",
+              "ton",
+              "near",
+              "sui",
+              "aptos",
+              "movement",
+              "starknet",
+              "cardano",
+              "aleo",
+              "fogo"
+            ],
+            "default": "stellar",
+            "description": "Network your wallet receives the payment on. Omit for Stellar. The tier (mainnet or test network) is the one your API key is for."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Your wallet on that network, in its own format.",
+            "example": "GCALNQQBXAPZ2WIRSDDBMSTAKCUH5SG6U76YBFLQLIXJTF7FE5AX7AOO"
+          },
+          "amount": {
+            "type": "string",
+            "description": "What you receive, in the asset’s own units: at most 7 decimals on Stellar, elsewhere the asset’s own decimals.",
+            "example": "25.50"
+          },
+          "assetCode": {
+            "type": "string",
+            "description": "Asset code you receive (`USDC`). Omit for the network’s coin. As in `POST /v1/payment-intents/pay`.",
+            "example": "USDC"
+          },
+          "assetIssuer": {
+            "type": "string",
+            "description": "Stellar: the issuer. Solana: the mint. EVM networks: the token contract. Omit for the network’s coin.",
+            "example": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+          },
+          "description": {
+            "type": "string",
+            "description": "A line the buyer reads on the page and in their wallet where the network carries one (Stellar, Solana).",
+            "example": "Orden 1234",
+            "maxLength": 100
+          },
+          "reference": {
+            "type": "string",
+            "description": "Your own id for the purchase (an order id), echoed in the session and its webhooks. Never shown to the buyer.",
+            "example": "order_1234",
+            "maxLength": 128
+          },
+          "successUrl": {
+            "type": "string",
+            "description": "Where the page sends the buyer once paid (https).",
+            "example": "https://shop.example.com/orders/1234/paid"
+          },
+          "cancelUrl": {
+            "type": "string",
+            "description": "Where the page sends a buyer who gives up (https).",
+            "example": "https://shop.example.com/cart"
+          },
+          "expiresInMinutes": {
+            "type": "number",
+            "description": "How long the session can be paid, in minutes. Never past its payment intent’s own lifetime, which is also the default.",
+            "minimum": 5,
+            "maximum": 1440,
+            "example": 30
+          }
+        },
+        "description": "A purchase to be paid to your wallet: the amount, the network, the address and the asset it reaches you in, and where the buyer goes after.",
+        "required": [
+          "destination",
+          "amount"
+        ]
+      },
+      "CheckoutMethodEntity": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "example": "crypto",
+            "enum": [
+              "crypto"
+            ],
+            "description": "`crypto`: any wallet on the session’s network, or any token on another network through a deposit address."
+          },
+          "url": {
+            "type": "string",
+            "example": "https://payments.cosmospay.lat/cmh4x2k9a0001l70g8v5q3z2w"
+          },
+          "paymentIntentId": {
+            "type": "object",
+            "example": "cmh4x2k9a0001l70g8v5q3z2w",
+            "nullable": true,
+            "description": "`crypto`: the session’s payment intent."
+          }
+        },
+        "description": "One way the session can be paid, and the page the buyer pays it on.",
+        "required": [
+          "method",
+          "url"
+        ]
+      },
+      "CheckoutSessionEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10"
+          },
+          "status": {
+            "type": "string",
+            "example": "open",
+            "enum": [
+              "open",
+              "completed",
+              "expired"
+            ],
+            "description": "`open` until paid or past `expiresAt`, then `completed` or `expired`. A payment that still lands on an `expired` session completes it."
+          },
+          "amount": {
+            "type": "string",
+            "example": "25.5"
+          },
+          "asset": {
+            "type": "object",
+            "example": "USDC",
+            "nullable": true
+          },
+          "assetIssuer": {
+            "type": "object",
+            "example": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            "nullable": true
+          },
+          "chain": {
+            "type": "string",
+            "example": "stellar",
+            "enum": [
+              "stellar",
+              "solana",
+              "monad",
+              "arc",
+              "eth",
+              "base",
+              "arb",
+              "op",
+              "bsc",
+              "pol",
+              "avax",
+              "gnosis",
+              "bera",
+              "scroll",
+              "xlayer",
+              "abs",
+              "plasma",
+              "hood",
+              "hypercore",
+              "btc",
+              "ltc",
+              "doge",
+              "bch",
+              "dash",
+              "zec",
+              "xrp",
+              "tron",
+              "ton",
+              "near",
+              "sui",
+              "aptos",
+              "movement",
+              "starknet",
+              "cardano",
+              "aleo",
+              "fogo"
+            ]
+          },
+          "destination": {
+            "type": "string",
+            "example": "GCALNQQBXAPZ2WIRSDDBMSTAKCUH5SG6U76YBFLQLIXJTF7FE5AX7AOO"
+          },
+          "description": {
+            "type": "object",
+            "example": "Orden 1234",
+            "nullable": true
+          },
+          "reference": {
+            "type": "object",
+            "example": "order_1234",
+            "nullable": true
+          },
+          "url": {
+            "type": "object",
+            "example": "https://payments.cosmospay.lat/cmh4x2k9a0001l70g8v5q3z2w",
+            "nullable": true,
+            "description": "Where to send the buyer: the page of the session’s first method."
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutMethodEntity"
+            }
+          },
+          "successUrl": {
+            "type": "object",
+            "example": "https://shop.example.com/orders/1234/paid",
+            "nullable": true
+          },
+          "cancelUrl": {
+            "type": "object",
+            "example": "https://shop.example.com/cart",
+            "nullable": true
+          },
+          "completedMethod": {
+            "type": "string",
+            "example": "crypto",
+            "nullable": true,
+            "enum": [
+              "crypto"
+            ]
+          },
+          "completedAt": {
+            "type": "object",
+            "example": "2026-12-03T15:20:00.000Z",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "example": "2026-12-03T16:00:00.000Z"
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-03T15:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "example": "2026-12-03T15:20:00.000Z"
+          }
+        },
+        "description": "A purchase to be paid to your wallet, offered to the buyer in every way you can be paid.",
+        "required": [
+          "id",
+          "status",
+          "amount",
+          "chain",
+          "destination",
+          "methods",
+          "expiresAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CheckoutSessionListEntity": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutSessionEntity"
+            }
+          },
+          "total": {
+            "type": "number",
+            "example": 1
+          },
+          "take": {
+            "type": "number",
+            "example": 20
+          },
+          "skip": {
+            "type": "number",
+            "example": 0
+          }
+        },
+        "description": "A page of your checkout sessions.",
+        "required": [
+          "data",
+          "total",
+          "take",
+          "skip"
+        ]
+      },
+      "PublicCheckoutSessionEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "0b6f3c2e-8a41-4d7e-9c55-2f1e7a9d4b10"
+          },
+          "status": {
+            "type": "string",
+            "example": "open",
+            "enum": [
+              "open",
+              "completed",
+              "expired"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "25.5"
+          },
+          "asset": {
+            "type": "object",
+            "example": "USDC",
+            "nullable": true
+          },
+          "assetIssuer": {
+            "type": "object",
+            "example": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            "nullable": true
+          },
+          "chain": {
+            "type": "string",
+            "example": "stellar",
+            "enum": [
+              "stellar",
+              "solana",
+              "monad",
+              "arc",
+              "eth",
+              "base",
+              "arb",
+              "op",
+              "bsc",
+              "pol",
+              "avax",
+              "gnosis",
+              "bera",
+              "scroll",
+              "xlayer",
+              "abs",
+              "plasma",
+              "hood",
+              "hypercore",
+              "btc",
+              "ltc",
+              "doge",
+              "bch",
+              "dash",
+              "zec",
+              "xrp",
+              "tron",
+              "ton",
+              "near",
+              "sui",
+              "aptos",
+              "movement",
+              "starknet",
+              "cardano",
+              "aleo",
+              "fogo"
+            ]
+          },
+          "description": {
+            "type": "object",
+            "example": "Orden 1234",
+            "nullable": true
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutMethodEntity"
+            }
+          },
+          "successUrl": {
+            "type": "object",
+            "example": "https://shop.example.com/orders/1234/paid",
+            "nullable": true
+          },
+          "cancelUrl": {
+            "type": "object",
+            "example": "https://shop.example.com/cart",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "example": "2026-12-03T16:00:00.000Z"
+          }
+        },
+        "description": "A checkout session as its buyer’s page reads it: what to pay, how, and where to go after. No merchant account, wallet or reference.",
+        "required": [
+          "id",
+          "status",
+          "amount",
+          "chain",
+          "methods",
+          "expiresAt"
+        ]
+      },
       "ApiErrorBodyEntity": {
         "type": "object",
         "properties": {
@@ -41946,6 +46616,15 @@
               "account_required",
               "account_exists",
               "invalid_tax_id",
+              "verification_exists",
+              "verification_required",
+              "identity_in_use",
+              "identity_refused",
+              "local_payments_unavailable",
+              "amount_required",
+              "payment_destination_invalid",
+              "payment_lock_expired",
+              "local_account_exists",
               "session_expired",
               "p2p_unavailable",
               "invalid_email",
