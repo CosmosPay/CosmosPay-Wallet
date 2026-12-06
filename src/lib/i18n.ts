@@ -2369,6 +2369,7 @@ export const T: Record<string, Record<Lang, string>> = {
   'home.col.price': { es: "Precio", en: "Price", pt: "Preço", de: "Preis", fr: "Prix" },
   'home.col.balance': { es: "Saldo", en: "Balance", pt: "Saldo", de: "Bestand", fr: "Solde" },
   'home.col.value': { es: "Valor", en: "Value", pt: "Valor", de: "Wert", fr: "Valeur" },
+  'home.pendingIn': { es: "+{amount} {code} en camino", en: "+{amount} {code} on its way", pt: "+{amount} {code} a caminho", de: "+{amount} {code} unterwegs", fr: "+{amount} {code} en route" },
   'home.networkPick': { es: "Red: {network}. Cambiar de red", en: "Network: {network}. Change network", pt: "Rede: {network}. Mudar de rede", de: "Netzwerk: {network}. Netzwerk wechseln", fr: "Réseau : {network}. Changer de réseau" },
   'notify.receivedAmount': { es: 'Recibiste {amount}', en: 'You received {amount}', pt: 'Recebeste {amount}', de: 'Du hast {amount} erhalten', fr: 'Tu as reçu {amount}' },
   'notify.sentAmount': { es: 'Enviaste {amount}', en: 'You sent {amount}', pt: 'Enviaste {amount}', de: 'Du hast {amount} gesendet', fr: 'Tu as envoyé {amount}' },

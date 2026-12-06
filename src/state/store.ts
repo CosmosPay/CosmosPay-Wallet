@@ -306,6 +306,8 @@ import { EVM_ERR } from '@/constants/evmDapp';
 import { rampSessionProblem, rampWalletNetwork, type RampMarket, type RampOrder, type RampQuote, type RampSession, type RampTokenPage } from '@/lib/p2pRamp';
 import { RAMP_NATIVE_TOKEN, RAMP_SESSIONS_PAGE, RAMP_TOKENS_PAGE, type RampSide } from '@/constants/ramp';
 import { useQrCharge } from '@/state/useQrCharge';
+import { usePendingSwaps } from '@/state/usePendingSwaps';
+import { pendingCrossChainSwap, pendingSwapSettled, pendingUsdt0Transfer } from '@/lib/pendingSwaps';
 import { useTransferAccount } from '@/state/useTransferAccount';
 import {
   configureTelemetry,
@@ -2928,6 +2930,23 @@ export function useWalletStore() {
     [session, cosmosPay, network, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, flash, num],
   );
 
+  /**
+   * The swaps on their way to another network (`state/usePendingSwaps.ts`, rules in
+   * `lib/pendingSwaps.ts`): every flow below that funds a cross-chain swap or a USDT0 transfer
+   * records it, and Home shows its amount as pending on the destination asset until the gateway
+   * says it arrived, went back or failed. Both routes settle on the main networks only.
+   */
+  const settledSwapReadRef = useRef<() => Promise<void>>(async () => {});
+  const reloadAfterSwap = useCallback(() => settledSwapReadRef.current(), []);
+  const sharedMainKey = useCallback(async (): Promise<string | null> => cachedPublicKey('prod') ?? ((await warmPublicKey('prod')) || null), []);
+  const { pendingSwaps, addPendingSwap } = usePendingSwaps({
+    walletId: activeWalletId,
+    active: !!session && networkEnv(network) === 'prod',
+    accountKey: cosmosPay?.keys.prod ?? null,
+    sharedKey: sharedMainKey,
+    reloadBalances: reloadAfterSwap,
+  });
+
   /* ------------------------- cross-chain swaps --------------------- */
   // One direction, by design: this wallet signs on Stellar only, so it sells from its
   // Stellar account and receives on its OWN Solana or Monad address — the one its
@@ -3027,7 +3046,9 @@ export function useWalletStore() {
             asset: toPaymentAsset({ code: from.code, issuer: from.issuer }),
           });
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          // On its way: Home shows the output as pending on the destination until it settles.
+          addPendingSwap(pendingCrossChainSwap(swap, { chain: target, symbol: dest.symbol, contract: dest.contract }, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: quote.destination.asset, chain: target, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -3054,7 +3075,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, t, num],
+    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, addPendingSwap, t, num],
   );
 
   /* --------------------- USDT0 through the bridge --------------------- */
@@ -3127,6 +3148,10 @@ export function useWalletStore() {
           const signedXdr = await signEnvelope(transfer.xdr);
           const res = await cpSubmitUsdt0Transfer(apiKey, transfer.id, signedXdr, transfer.publicToken);
           if (!res.submitted) throw new Error(res.reason || t('usdt0.failed'));
+          // On the ledger, delivered in about half an hour: pending on the destination until then.
+          if (!pendingSwapSettled('usdt0', res.status)) {
+            addPendingSwap(pendingUsdt0Transfer({ id: transfer.id, amountReceived: res.transfer.amountReceived, publicToken: transfer.publicToken }, chain, quote.receives, Date.now()));
+          }
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: 'USDT0', to: quote.receives, chain, amount: sent, received: res.transfer.amountReceived, txHash: res.txHash ?? undefined, crossChain: true },
@@ -3154,7 +3179,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, num],
+    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, addPendingSwap, t, num],
   );
 
   /* ------------------ paying from Solana / Monad ------------------- */
@@ -3267,18 +3292,21 @@ export function useWalletStore() {
     [session, meta, networkAddresses, addressOnNetwork, chainNet, networkId, trackedTokens],
   );
 
+  const readAfterOperation = () =>
+    Promise.allSettled([refresh(true, true), loadHistory(true), loadChainHoldings(true), loadNetworkHoldings(true)]);
   afterOperationRef.current = () => {
-    const readAll = () => {
-      void refresh(true, true);
-      void loadHistory(true);
-      void loadChainHoldings(true);
-      void loadNetworkHoldings(true);
-    };
     // Marked stale (kept on screen) before the first read lands, so a screen that mounts in
     // between reads Horizon instead of trusting a list that predates this operation.
     expire(HISTORY_PREFIX);
-    readAll();
-    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(readAll, ms);
+    void readAfterOperation();
+    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(() => void readAfterOperation(), ms);
+  };
+  // A swap on its way settled: its pending amount stops showing once this first read is in, and
+  // the later reads catch a node that lags the gateway (a refund lands on the origin network).
+  settledSwapReadRef.current = async () => {
+    expire(HISTORY_PREFIX);
+    await readAfterOperation();
+    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(() => void readAfterOperation(), ms);
   };
 
   // A token added or removed is read (or dropped) now, not at the next poll.
@@ -3830,7 +3858,8 @@ export function useWalletStore() {
             secret.fill(0);
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          addPendingSwap(pendingCrossChainSwap(swap, dest, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: {
@@ -3871,7 +3900,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, t, num],
+    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, addPendingSwap, t, num],
   );
 
   /* ------------------------- liquidity pools ---------------------- */
@@ -4074,7 +4103,8 @@ export function useWalletStore() {
             secret.fill(0);
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          addPendingSwap(pendingCrossChainSwap(swap, dest, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.symbol, to: quote.destination.asset, origin, chain: dest.chain, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -4102,7 +4132,7 @@ export function useWalletStore() {
         }
       });
     },
-    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, t, num],
+    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, addPendingSwap, t, num],
   );
   const cosmosApiKey = useCallback((): string | null => {
     const apiKey = cosmosPay?.keys[networkEnv(network)] ?? null;
@@ -7649,6 +7679,8 @@ export function useWalletStore() {
     openRampSession,
     rampSessions,
     ...qrCharges,
+    /** Swaps on their way to another network, shown as pending on the destination (`lib/pendingSwaps.ts`). */
+    pendingSwaps,
     ...transferAccounts,
     quoteDeposit,
     confirmDeposit,

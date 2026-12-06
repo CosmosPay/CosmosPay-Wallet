@@ -1304,6 +1304,15 @@ balance, the canonical stablecoin contracts read there and its explorers. Five r
   the wallet still refuses a swap whose recipient or refund is not its own, comparing with
   `sameNetworkAddress` (hex and bech32 in one case, cashaddr with or without its prefix, base58
   exactly) — an exact compare would refuse every EVM swap, a case-folding one would weaken base58.
+- **A swap on its way is pending on its destination** (the user's report, 2026-12-06: USDC on
+  Stellar to USDT0 on Arbitrum said "on its way" and then showed nothing). Every flow that funds a
+  cross-chain swap (from Stellar, Solana/Monad or any other network) or a USDT0 bridge transfer
+  records it (`lib/pendingSwaps.ts`, kept per wallet by `state/usePendingSwaps.ts`), and Home shows
+  the expected amount under the destination asset's balance — a row at zero for an asset not held
+  yet — never in the amount or the total. It is asked about every 15 s while a session is open on
+  the main networks (`GET /v1/cross-chain-swaps/{id}`, `GET /v1/usdt0/transfers/{id}`, with the
+  record's `publicToken` when made on the shared key) and dropped once the gateway says it settled
+  (after the balances are read again), when the gateway does not know it (404), or after a day.
 
 The extension derives its `host_permissions` from the registry's endpoints
 (`scripts/build-extension.ts`), so a new endpoint is reachable from the popup without a second list.

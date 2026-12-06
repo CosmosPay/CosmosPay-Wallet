@@ -179,9 +179,11 @@ import {
   CrossChainAssetListShape,
   CrossChainQuoteShape,
   CrossChainSwapShape,
+  CrossChainSwapStatusShape,
   Usdt0QuoteShape,
   Usdt0RoutesShape,
   Usdt0TransferShape,
+  Usdt0TransferStatusShape,
   Usdt0SubmitResultShape,
   RecoveryShareFiledShape,
   RecoveryShareListShape,
@@ -945,6 +947,8 @@ export interface CrossChainSwap {
   recipient: string;
   refundTo: string;
   timeEstimateSeconds: number;
+  /** Only on the shared public key: the record's token, which reading or reporting it must carry. */
+  publicToken?: string;
 }
 
 /** What NEAR Intents can swap, on every chain. */
@@ -978,14 +982,31 @@ export async function createCrossChainSwap(apiKey: string, input: CrossChainSwap
   );
 }
 
-/** Point NEAR Intents at the payment that funded the swap (optional; it speeds it up). */
-export async function reportCrossChainDeposit(apiKey: string, id: string, txHash: string): Promise<CrossChainSwap> {
+/**
+ * Point NEAR Intents at the payment that funded the swap (optional; it speeds it up). A swap made
+ * with the shared public key carries its `publicToken`: the server will require it there.
+ */
+export async function reportCrossChainDeposit(apiKey: string, id: string, txHash: string, recordToken?: string | null): Promise<CrossChainSwap> {
   return postJson<CrossChainSwap>(
     `${gatewayApi()}/v1/cross-chain-swaps/${encodeURIComponent(id)}/deposit`,
     { txHash },
-    authHeaders(apiKey),
+    { ...authHeaders(apiKey), ...recordHeaders(recordToken) },
     false,
     CrossChainSwapShape,
+  );
+}
+
+/**
+ * A cross-chain swap's status as the gateway's observer last saw it: how the wallet learns that
+ * a swap on its way arrived, went back or failed (lib/pendingSwaps.ts). With the shared public
+ * key only the swap's own `publicToken` reads it; anything else is 404.
+ */
+export async function getCrossChainSwapStatus(apiKey: string, id: string, recordToken?: string | null): Promise<{ id: string; status: string }> {
+  return getJson<{ id: string; status: string }>(
+    `${gatewayApi()}/v1/cross-chain-swaps/${encodeURIComponent(id)}`,
+    apiKey,
+    CrossChainSwapStatusShape,
+    recordHeaders(recordToken),
   );
 }
 
@@ -1069,6 +1090,19 @@ export interface Usdt0SubmitResult {
   txHash?: string;
   reason?: string;
   transfer: Usdt0Transfer;
+}
+
+/**
+ * A USDT0 transfer's status, refreshed by the gateway from the ledger and the bridge's explorer
+ * (DELIVERED once credited on the destination). Same record-token rule as the swap's.
+ */
+export async function getUsdt0TransferStatus(apiKey: string, id: string, recordToken?: string | null): Promise<{ id: string; status: string }> {
+  return getJson<{ id: string; status: string }>(
+    `${gatewayApi()}/v1/usdt0/transfers/${encodeURIComponent(id)}`,
+    apiKey,
+    Usdt0TransferStatusShape,
+    recordHeaders(recordToken),
+  );
 }
 
 /** Hand back the signed transaction; the gateway relays it and waits for the ledger. */

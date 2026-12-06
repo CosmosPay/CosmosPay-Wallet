@@ -116,7 +116,15 @@ export const CrossChainSwapShape = object({
   recipient: str,
   refundTo: str,
   timeEstimateSeconds: num,
+  publicToken: optional(str),
 });
+
+/**
+ * A cross-chain swap read back for its status (`GET /v1/cross-chain-swaps/{id}`): the id it was
+ * asked by and the status word are all the wallet acts on. An unknown status reads as still on
+ * its way (`pendingSwapSettled`), so the word itself is not pinned to today's list.
+ */
+export const CrossChainSwapStatusShape = object({ id, status: str });
 
 /* ------------------------------ USDT0 bridge ----------------------------- */
 
@@ -156,6 +164,9 @@ export const Usdt0TransferShape = object({
   txHash: optional(nullable(str)),
   publicToken: optional(str),
 });
+
+/** A USDT0 transfer read back for its status (`GET /v1/usdt0/transfers/{id}`), as above. */
+export const Usdt0TransferStatusShape = object({ id, status: str });
 
 /** The submit's answer: the outcome on top, the transfer under `transfer`. */
 export const Usdt0SubmitResultShape = object({
