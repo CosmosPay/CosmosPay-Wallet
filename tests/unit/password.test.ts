@@ -48,7 +48,6 @@ test('each criterion is the one thing missing from an otherwise valid password',
   const valid = `Abc1${'mzqtrwnlpkyh'.slice(0, MIN_APP_PWD_LEN - 4)}`;
   assert.equal(valid.length, MIN_APP_PWD_LEN);
   assert.ok(appPasswordOk(valid), 'the base must be valid or the rest proves nothing');
-  assert.equal(appPasswordOk(valid.toLowerCase()), false, 'no uppercase');
   assert.equal(appPasswordOk(valid.toUpperCase()), false, 'no lowercase');
   assert.equal(appPasswordOk(valid.replace('1', 'e')), false, 'no digit');
   assert.equal(appPasswordOk(valid.slice(0, -1)), false, 'one character short');
@@ -59,6 +58,19 @@ test('the length floor is the exported constant, not a literal in a screen', () 
   assert.equal(short.length, MIN_APP_PWD_LEN - 1);
   assert.equal(appPasswordOk(short), false);
   assert.equal(appPasswordOk(`${short}d`), true);
+});
+
+test('no uppercase letter is required, and a short password may repeat a character', () => {
+  // The product owner's call (2026-12-05): six characters, a lowercase letter and a digit.
+  // The distinct-character check scales with the length, or a six-character password would
+  // have to repeat nothing at all.
+  assert.equal(MIN_APP_PWD_LEN, 6);
+  assert.ok(appPasswordOk('gato24'));
+  assert.ok(appPasswordOk('casa12'));
+  assert.equal(appPasswordOk('aaaa11'), false, 'mostly one character');
+  assert.equal(appPasswordOk('gato2'), false, 'one character short');
+  assert.equal(appPasswordOk('GATO24'), false, 'no lowercase');
+  assert.equal(appPasswordOk('gatogato'), false, 'no digit');
 });
 
 test('a long passphrase is not rejected for being long', () => {
