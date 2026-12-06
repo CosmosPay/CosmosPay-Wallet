@@ -2,10 +2,20 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
-## [1.25.1] - 2026-12-03
+## [1.26.0] - 2026-12-06
+
+### Features
+- Link addresses and transactions to Cosmos Explorer (efe6227)
+
+### Bug Fixes
+- Lower the app password rule to 6 characters (50339c5)
 
 ### Miscellaneous
 - Bump the minor-and-patch group with 5 updates (072b118)
+- Sync the community server contract with its main (v1.18.0) (29020a1)
+
+### Testing
+- Find the password field by its 6-character placeholder (129288e)
 
 ## [1.25.0] - 2026-11-25
 
