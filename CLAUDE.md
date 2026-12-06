@@ -1308,6 +1308,14 @@ balance, the canonical stablecoin contracts read there and its explorers. Five r
 The extension derives its `host_permissions` from the registry's endpoints
 (`scripts/build-extension.ts`), so a new endpoint is reachable from the popup without a second list.
 
+**Explorer links go to Cosmos Explorer** (explorer.cosmospay.lat, the user's call, 2026-12-06:
+Cosmos' own explorer, not stellar.expert or a chain's scanner) on every network it covers, main
+and test: Stellar (`lib/stellar.ts`), Solana and Monad (`constants/chains.ts`) and every EVM network
+in the registry and in `constants/testnets.ts`. The URL and the explorer's network ids are
+`src/constants/explorer.ts`; the two registries repeat the URL as a literal (they load without the
+alias) and `tests/unit/explorer.test.ts` keeps them equal and pins which networks link there. A
+network the explorer does not cover keeps its own explorer; a new network it covers links there.
+
 **Every network and asset has its own logo** (the user's call). `src/lib/logos.ts` maps symbols and
 network ids to the official artwork in `public/logos/` — copied as is from the developer platform,
 where its fetch-token-logos script generates it (sources and licences in each folder's

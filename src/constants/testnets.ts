@@ -29,28 +29,35 @@ export interface TestnetDef {
 /** The networks whose test network the wallet reaches through another path. */
 export const LEGACY_TEST_NETWORKS: readonly NetworkId[] = ['stellar', 'solana', 'monad'];
 
-const evmTest = (name: string, evmChainId: number, rpc: string, explorer: string | null): TestnetDef => ({
+/**
+ * Cosmos Explorer (`constants/explorer.ts`) covers every EVM test network listed here, under its
+ * own network id. A literal, like `constants/networks.ts`' (`scripts/build-extension.ts` loads this
+ * file without the `@/` alias); `tests/unit/explorer.test.ts` keeps it equal to `COSMOS_EXPLORER_URL`.
+ */
+const COSMOS_EXPLORER = 'https://explorer.cosmospay.lat';
+
+const evmTest = (name: string, evmChainId: number, rpc: string, explorer: string): TestnetDef => ({
   name,
   evmChainId,
   balance: { kind: 'evm', rpc },
-  explorerAddress: explorer ? `${explorer}/address/{address}` : null,
-  explorerTx: explorer ? `${explorer}/tx/{tx}` : null,
+  explorerAddress: `${COSMOS_EXPLORER}/${explorer}/account/{address}`,
+  explorerTx: `${COSMOS_EXPLORER}/${explorer}/tx/{tx}`,
 });
 
 export const TESTNETS: Partial<Record<NetworkId, TestnetDef>> = {
-  eth: evmTest('Ethereum Sepolia', 11155111, 'https://ethereum-sepolia-rpc.publicnode.com', 'https://sepolia.etherscan.io'),
-  base: evmTest('Base Sepolia', 84532, 'https://base-sepolia-rpc.publicnode.com', 'https://sepolia.basescan.org'),
-  arb: evmTest('Arbitrum Sepolia', 421614, 'https://arbitrum-sepolia-rpc.publicnode.com', 'https://sepolia.arbiscan.io'),
-  op: evmTest('OP Sepolia', 11155420, 'https://optimism-sepolia-rpc.publicnode.com', 'https://sepolia-optimism.etherscan.io'),
-  bsc: evmTest('BNB Chain Testnet', 97, 'https://bsc-testnet-rpc.publicnode.com', 'https://testnet.bscscan.com'),
-  pol: evmTest('Polygon Amoy', 80002, 'https://polygon-amoy-bor-rpc.publicnode.com', 'https://amoy.polygonscan.com'),
-  avax: evmTest('Avalanche Fuji', 43113, 'https://avalanche-fuji-c-chain-rpc.publicnode.com', 'https://testnet.snowtrace.io'),
-  gnosis: evmTest('Gnosis Chiado', 10200, 'https://gnosis-chiado-rpc.publicnode.com', 'https://gnosis-chiado.blockscout.com'),
-  bera: evmTest('Berachain Bepolia', 80069, 'https://bepolia.rpc.berachain.com', 'https://testnet.berascan.com'),
-  xlayer: evmTest('X Layer Testnet', 1952, 'https://testrpc.xlayer.tech', 'https://www.okx.com/web3/explorer/xlayer-test'),
-  abs: evmTest('Abstract Testnet', 11124, 'https://api.testnet.abs.xyz', 'https://sepolia.abscan.org'),
-  plasma: evmTest('Plasma Testnet', 9746, 'https://testnet-rpc.plasma.to', 'https://testnet.plasmascan.to'),
-  hood: evmTest('Robinhood Chain Testnet', 46630, 'https://rpc.testnet.chain.robinhood.com', null),
+  eth: evmTest('Ethereum Sepolia', 11155111, 'https://ethereum-sepolia-rpc.publicnode.com', 'ethereum-sepolia'),
+  base: evmTest('Base Sepolia', 84532, 'https://base-sepolia-rpc.publicnode.com', 'base-sepolia'),
+  arb: evmTest('Arbitrum Sepolia', 421614, 'https://arbitrum-sepolia-rpc.publicnode.com', 'arbitrum-sepolia'),
+  op: evmTest('OP Sepolia', 11155420, 'https://optimism-sepolia-rpc.publicnode.com', 'optimism-sepolia'),
+  bsc: evmTest('BNB Chain Testnet', 97, 'https://bsc-testnet-rpc.publicnode.com', 'bnb-testnet'),
+  pol: evmTest('Polygon Amoy', 80002, 'https://polygon-amoy-bor-rpc.publicnode.com', 'polygon-amoy'),
+  avax: evmTest('Avalanche Fuji', 43113, 'https://avalanche-fuji-c-chain-rpc.publicnode.com', 'avalanche-fuji'),
+  gnosis: evmTest('Gnosis Chiado', 10200, 'https://gnosis-chiado-rpc.publicnode.com', 'gnosis-chiado'),
+  bera: evmTest('Berachain Bepolia', 80069, 'https://bepolia.rpc.berachain.com', 'berachain-bepolia'),
+  xlayer: evmTest('X Layer Testnet', 1952, 'https://testrpc.xlayer.tech', 'xlayer-testnet'),
+  abs: evmTest('Abstract Testnet', 11124, 'https://api.testnet.abs.xyz', 'abstract-testnet'),
+  plasma: evmTest('Plasma Testnet', 9746, 'https://testnet-rpc.plasma.to', 'plasma-testnet'),
+  hood: evmTest('Robinhood Chain Testnet', 46630, 'https://rpc.testnet.chain.robinhood.com', 'robinhood-testnet'),
   hypercore: {
     name: 'Hyperliquid Testnet',
     balance: { kind: 'hypercore', api: 'https://api.hyperliquid-testnet.xyz/info' },
