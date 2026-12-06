@@ -6,6 +6,7 @@
  * signs with. Swaps are mainnet only — Jupiter, Kuru Flow and NEAR Intents have no
  * testnet; the test networks hold a native balance and nothing else (see below).
  */
+import { COSMOS_EXPLORER_URL } from '@/constants/explorer';
 
 /** A chain the wallet can pay from besides Stellar. */
 export type OtherChain = 'solana' | 'monad';
@@ -142,28 +143,37 @@ export const CHAIN_TESTNET_FAUCET: Record<OtherChain, string> = {
 };
 export const USDC_TESTNET_FAUCET = 'https://faucet.circle.com';
 
+/**
+ * Every link below is Cosmos Explorer (`constants/explorer.ts`), under its own ids for these
+ * networks: `solana` / `solana-devnet`, `monad` / `monad-testnet`.
+ */
+const SOLANA_EXPLORER = `${COSMOS_EXPLORER_URL}/solana`;
+const SOLANA_DEVNET_EXPLORER = `${COSMOS_EXPLORER_URL}/solana-devnet`;
+const MONAD_EXPLORER = `${COSMOS_EXPLORER_URL}/monad`;
+const MONAD_TESTNET_EXPLORER = `${COSMOS_EXPLORER_URL}/monad-testnet`;
+
 /** Where the test-network card links an address on each chain. */
 export const CHAIN_TESTNET_EXPLORER_ADDRESS: Record<OtherChain, (address: string) => string> = {
-  solana: (a) => `https://explorer.solana.com/address/${a}?cluster=devnet`,
-  monad: (a) => `https://testnet.monadexplorer.com/address/${a}`,
+  solana: (a) => `${SOLANA_DEVNET_EXPLORER}/account/${a}`,
+  monad: (a) => `${MONAD_TESTNET_EXPLORER}/account/${a}`,
 };
 
 /** Where the success screen links a test-network transaction. */
 export const CHAIN_TESTNET_EXPLORER_TX: Record<OtherChain, (id: string) => string> = {
-  solana: (id) => `https://explorer.solana.com/tx/${id}?cluster=devnet`,
-  monad: (id) => `https://testnet.monadexplorer.com/tx/${id}`,
+  solana: (id) => `${SOLANA_DEVNET_EXPLORER}/tx/${id}`,
+  monad: (id) => `${MONAD_TESTNET_EXPLORER}/tx/${id}`,
 };
 
 /** Where the success screen links a transaction on each chain. */
 export const CHAIN_EXPLORER_TX: Record<OtherChain, (id: string) => string> = {
-  solana: (id) => `https://solscan.io/tx/${id}`,
-  monad: (id) => `https://monadscan.com/tx/${id}`,
+  solana: (id) => `${SOLANA_EXPLORER}/tx/${id}`,
+  monad: (id) => `${MONAD_EXPLORER}/tx/${id}`,
 };
 
 /** Where the Home card links an address on each chain's mainnet. */
 export const CHAIN_EXPLORER_ADDRESS: Record<OtherChain, (address: string) => string> = {
-  solana: (a) => `https://solscan.io/account/${a}`,
-  monad: (a) => `https://monadscan.com/address/${a}`,
+  solana: (a) => `${SOLANA_EXPLORER}/account/${a}`,
+  monad: (a) => `${MONAD_EXPLORER}/account/${a}`,
 };
 
 /** The address explorers of each network. */
