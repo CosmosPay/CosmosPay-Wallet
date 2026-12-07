@@ -14,6 +14,13 @@ import type { NetworkId } from '@/constants/networks';
 /** Circle's USDC on Stellar mainnet: the only asset this route moves. */
 export const USDC_STELLAR = { code: 'USDC', issuer: 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN' } as const;
 
+/**
+ * The least USDC the gateway bridges (its `CCTP_MIN_AMOUNT_STROOPS`; every quote reports it as
+ * `minAmount`). A refusal under it carries only the code `invalid_amount`, so the swap screen says
+ * the minimum from here when nothing else quotes.
+ */
+export const CCTP_MIN_AMOUNT = '1';
+
 /** Stellar's domain in the protocol: what every message out of Stellar names as its source. */
 export const CCTP_STELLAR_DOMAIN = 27;
 

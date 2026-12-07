@@ -5,7 +5,6 @@ import { PrimaryButton } from '@/ui/Buttons';
 import { Dropdown } from '@/ui/Dropdown';
 import { Spinner } from '@/ui/Spinner';
 import { ChevronDownIcon, ExchangeIcon, GearIcon, ShieldIcon } from '@/ui/Icons';
-import { Notice } from '@/ui/Notice';
 import { cx } from '@/lib/cx';
 import { isDesktopLayout } from '@/lib/layout';
 import { fromMinorUnits, sanitizeDecimalInput } from '@/lib/amount';
@@ -15,7 +14,8 @@ import { DEFAULT_SLIPPAGE_BPS, type CctpQuote, type CrossChainQuote, type SwapQu
 import { bridgedAmount } from '@/lib/usdt0';
 import { relayAnswers, relayXlmNeed, type RelayQuote } from '@/lib/usdt0Relay';
 import { cctpRouteFor, cheapestRoute, isUsdcOnStellar, type DexCctpQuote } from '@/lib/cctp';
-import { USDC_STELLAR } from '@/constants/cctp';
+import { CCTP_MIN_AMOUNT, USDC_STELLAR } from '@/constants/cctp';
+import { ApiRequestError } from '@/lib/apiError';
 import { USDT0_STELLAR } from '@/constants/usdt0';
 import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
 import { SwapTokenPicker, TokenMark } from '@/features/money/SwapTokenPicker';
@@ -212,6 +212,11 @@ export function Swap({ store }: { store: WalletStore }) {
       if (near.status === 'rejected' && relayAnswers(near.reason)) {
         const r = await store.quoteViaUsdt0(amount, stellarRef(from), to.chain, to.near, s);
         if (r) return { kind: 'relay', q: r };
+      }
+      // Under the bridge's minimum, and too little for the relay too: say so, not the direct
+      // route's refusal, which only says it does not take Stellar.
+      if (bridge.status === 'rejected' && bridge.reason instanceof ApiRequestError && bridge.reason.code === 'invalid_amount') {
+        throw new Error(t('swapw.belowMinimum', { amount: store.num.decimal(CCTP_MIN_AMOUNT) }));
       }
       if (refusal) throw refusal;
       return null;
@@ -539,10 +544,6 @@ export function Swap({ store }: { store: WalletStore }) {
         <div><dt>{t('swapw.route')}</dt><dd>{venue || '—'}</dd></div>
         {route?.kind !== 'usdt0' && fresh?.kind !== 'cctp' && <div><dt>{t('swapw.slippage')}</dt><dd>{slippage ? `${nf.amount(Number(slippage) / 100, 2)}%` : `${t('swapw.slippageAuto')} · ${nf.amount(bps(fresh?.kind === 'dexCctp' ? { kind: 'dex', chain: 'stellar' } : route) / 100, 2)}%`}</dd></div>}
       </dl>
-
-      {fresh?.kind === 'relay' && (
-        <Notice className="swapw-relay-note">{t('swapw.relayNote', { network: store.networkName(fresh.q.relay.chain) })}</Notice>
-      )}
 
       {rate !== null && from && to && (
         <div className={cx('swapw-quote', details && 'is-open')}>
