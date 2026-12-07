@@ -361,6 +361,18 @@ quote is taken). Its destinations are the network's NEAR-listed USDT / USDT0, or
 bridge reaches (`USDT0_BRIDGE_TOKEN`, never `null`, which is a coin); a destination, never a source.
 The copy says "USDT0 bridge", not the protocol's name. Not ported from the platform: a recipient
 other than the wallet, a token pasted by address.
+**When the cross-chain route will not take Stellar, the swap goes through the USDT0 relay**
+(`lib/usdt0Relay.ts`; the user's call, 2026-12-07: only then, and automatic even if it costs more).
+Every quote asks the direct route first, and only its own refusal (`provider_error`, or its outage)
+hands the pair to the relay, so the swap goes back to the direct route by itself. Three legs:
+Stellar's market to USDT0 (adding the trustline first when it is missing), the bridge to a relay in
+`USDT0_RELAYS`, and the cross-chain route from there. The bridge pays the last leg's deposit address
+directly, so nothing is signed on the EVM side. One confirmation signs the Stellar transactions; leg 2
+bridges what leg 1 actually credited, re-quoted and held to the commission rate and XLM ceiling the
+person saw; the last leg is checked like every cross-chain swap (our recipient, our refund on the
+relay, its amount, an estimate not under the confirmed minimum). A relay row is the bridge's peer's
+`token()` read on chain, never a server's list. A failure after leg 1 leaves USDT0 in the account,
+and the screen says so.
 The token list is a sheet from the bottom on a phone and a dialog in the middle of a PC window
 (`Sheet placement="center"`), like the platform's modal — the user's call: never a bottom sheet on a PC.
 

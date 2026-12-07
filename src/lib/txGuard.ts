@@ -947,7 +947,11 @@ export type GuardOptions =
       maxCommission: string;
       /** The destination's endpoint id, from the route the user picked — never from the reply. */
       dstEid: number;
-      /** The wallet's own EVM address there: the only place the USDT may arrive. */
+      /**
+       * The only place the USDT may arrive: this wallet's own EVM address there, or, for the USDT0
+       * relay (lib/usdt0Relay.ts), the deposit address of the cross-chain swap the wallet opened for
+       * its last leg after checking that swap pays OUR address. Never the reply that carried the XDR.
+       */
       recipient: string;
     });
 
