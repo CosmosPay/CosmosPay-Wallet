@@ -5,6 +5,7 @@ import { PrimaryButton } from '@/ui/Buttons';
 import { Dropdown } from '@/ui/Dropdown';
 import { Spinner } from '@/ui/Spinner';
 import { ChevronDownIcon, ExchangeIcon, GearIcon, ShieldIcon } from '@/ui/Icons';
+import { Notice } from '@/ui/Notice';
 import { cx } from '@/lib/cx';
 import { isDesktopLayout } from '@/lib/layout';
 import { fromMinorUnits, sanitizeDecimalInput } from '@/lib/amount';
@@ -12,6 +13,8 @@ import { spendableXlm } from '@/lib/balances';
 import { registrySnapshot } from '@/lib/assetRegistry';
 import { DEFAULT_SLIPPAGE_BPS, type CrossChainQuote, type SwapQuote, type Usdt0Quote } from '@/lib/cosmospay';
 import { bridgedAmount } from '@/lib/usdt0';
+import { relayAnswers, relayXlmNeed, type RelayQuote } from '@/lib/usdt0Relay';
+import { USDT0_STELLAR } from '@/constants/usdt0';
 import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
 import { SwapTokenPicker, TokenMark } from '@/features/money/SwapTokenPicker';
 import { CHAIN_SWAP_SLIPPAGE_BPS, CHAIN_TOKENS_BY_NET, NATIVE_RESERVE, type ChainToken } from '@/constants/chains';
@@ -24,7 +27,12 @@ import '@/styles/features/money/swap.css';
 const SLIPPAGES = ['', '50', '100', '200'] as const;
 type Slippage = (typeof SLIPPAGES)[number];
 
-type Quoted = { kind: 'dex'; q: SwapQuote } | { kind: 'near'; q: CrossChainQuote } | { kind: 'usdt0'; q: Usdt0Quote };
+type Quoted =
+  | { kind: 'dex'; q: SwapQuote }
+  | { kind: 'near'; q: CrossChainQuote }
+  | { kind: 'usdt0'; q: Usdt0Quote }
+  /** Out of Stellar through the USDT0 relay: only when the cross-chain route refused the pair. */
+  | { kind: 'relay'; q: RelayQuote };
 type QuoteState = { status: 'idle' | 'loading' | 'ready' | 'error'; data: Quoted | null; error: string; key: string };
 
 const LEGACY = (c: NetworkId): c is 'solana' | 'monad' => c === 'solana' || c === 'monad';
@@ -39,7 +47,10 @@ const LEGACY = (c: NetworkId): c is 'solana' | 'monad' => c === 'solana' || c ==
  * Every token on every network (lib/swapCatalog.ts): Stellar, Solana and Monad through their own
  * market; everything else, and every pair across networks, through NEAR Intents (a deposit
  * address the wallet pays from its own address); Stellar's USDT0 to an EVM network through the
- * bridge (one Soroban transaction, 1:1, its fee in XLM). The wallet pays from networks it signs on and
+ * bridge (one Soroban transaction, 1:1, its fee in XLM). When the cross-chain route refuses a pair
+ * out of Stellar, the swap goes through the USDT0 relay instead (lib/usdt0Relay.ts): Stellar's market
+ * to USDT0, the bridge, the cross-chain route from there; dearer and slower, and said so on screen.
+ * The wallet pays from networks it signs on and
  * receives on its own address — wherever the output lands is this wallet's. A test network swaps
  * on Stellar's market only. The flows, their checks and signatures are the store's.
  */
@@ -166,10 +177,21 @@ export function Swap({ store }: { store: WalletStore }) {
       return q ? { kind: 'dex', q } : null;
     }
     if (!to.near) return null;
+    if (from.chain === 'stellar') {
+      // The direct route first, every time; the relay only answers its refusal, so the swap goes
+      // back to the direct route on its own once that takes Stellar again.
+      try {
+        const q = await store.quoteCrossChain(amount, stellarRef(from), to.chain, to.near, s);
+        return q ? { kind: 'near', q } : null;
+      } catch (e) {
+        if (!relayAnswers(e)) throw e;
+        const r = await store.quoteViaUsdt0(amount, stellarRef(from), to.chain, to.near, s);
+        if (!r) throw e;
+        return { kind: 'relay', q: r };
+      }
+    }
     const q =
-      from.chain === 'stellar'
-        ? await store.quoteCrossChain(amount, stellarRef(from), to.chain, to.near, s)
-        : LEGACY(from.chain)
+      LEGACY(from.chain)
           ? await store.quoteCrossChainFrom(from.chain, amount, chainToken(from), to.near, s)
           : await store.quoteCrossChainFromNetwork(from.chain, amount, networkToken(from), to.near, s);
     return q ? { kind: 'near', q } : null;
@@ -211,7 +233,16 @@ export function Swap({ store }: { store: WalletStore }) {
   }, [quoteKey]);
 
   const fresh = quote.key === quoteKey ? quote.data : null;
-  const out = fresh ? (fresh.kind === 'dex' ? fresh.q.destination.estimated : fresh.kind === 'usdt0' ? fresh.q.amountReceived : fresh.q.destination.amount) : null;
+  const out = !fresh
+    ? null
+    : fresh.kind === 'dex'
+      ? fresh.q.destination.estimated
+      : fresh.kind === 'usdt0'
+        ? fresh.q.amountReceived
+        : fresh.kind === 'relay'
+          ? fresh.q.amount
+          : fresh.q.destination.amount;
+  const minimum = !fresh ? null : fresh.kind === 'usdt0' ? fresh.q.amountReceived : fresh.kind === 'relay' ? fresh.q.minimum : fresh.q.destination.minimum;
   // Before the quote: NEAR Intents' listed prices, or 1:1 through the bridge.
   const bridged = route?.kind === 'usdt0' ? bridgedAmount(amount) : null;
   const estimate = !out && from && to ? (route?.kind === 'usdt0' ? (bridged ? Number(bridged) : null) : estimateOut(amt, from, to)) : null;
@@ -220,7 +251,16 @@ export function Swap({ store }: { store: WalletStore }) {
   const payUsd = from?.priceUsd && amt > 0 ? usd(amt * from.priceUsd) : null;
   const getUsd = to?.priceUsd && shownOut ? usd(Number(shownOut) * to.priceUsd) : null;
   const rate = shownOut && amt > 0 ? Number(shownOut) / amt : null;
-  const venue = !route || route.kind === 'none' ? '' : route.kind === 'near' ? t('swapw.venue.near') : route.kind === 'usdt0' ? t('swapw.venue.usdt0') : t(`swapw.venue.${route.chain}`);
+  const venue =
+    !route || route.kind === 'none'
+      ? ''
+      : fresh?.kind === 'relay'
+        ? t('swapw.venue.relay', { network: store.networkName(fresh.q.relay.chain) })
+        : route.kind === 'near'
+          ? t('swapw.venue.near')
+          : route.kind === 'usdt0'
+            ? t('swapw.venue.usdt0')
+            : t(`swapw.venue.${route.chain}`);
   const num = (v: string | number, dp = 7) => nf.amount(Number(v) || 0, dp);
 
   // The button: what is missing, or the action.
@@ -238,6 +278,13 @@ export function Swap({ store }: { store: WalletStore }) {
       if (spendableXlm(store.account) < need) return { label: t('swapw.ctaNeedXlm', { amount: num(need, 2) }), ok: false };
       return { label: t('swapw.ctaBridge', { network: store.networkName(to.chain) }), ok: true };
     }
+    if (fresh.kind === 'relay') {
+      // The bridge's XLM fee, and the USDT0 trustline's reserve when leg 1 has to add it, beside
+      // the XLM paid when XLM is what is swapped.
+      const hasLine = !!store.account?.balances.some((b) => !b.isNative && b.code === USDT0_STELLAR.code && b.issuer === USDT0_STELLAR.issuer);
+      const need = relayXlmNeed(fresh.q.bridge.nativeFeeLimit, hasLine || !fresh.q.toUsdt0);
+      if (spendableXlm(store.account) - (from.contract === null ? amt : 0) < need) return { label: t('swapw.ctaNeedXlm', { amount: num(need, 2) }), ok: false };
+    }
     return { label: route.kind === 'near' ? t('swapw.ctaNear') : t('swapw.ctaSwap', { venue }), ok: true };
   })();
 
@@ -252,6 +299,10 @@ export function Swap({ store }: { store: WalletStore }) {
     if (fresh.kind === 'dex' && route.kind === 'dex') {
       if (route.chain === 'stellar') void store.submitSwap(amount, stellarRef(from), stellarRef(to), fresh.q, s);
       else void store.submitChainSwap(route.chain as 'solana' | 'monad', amount, chainToken(from), chainToken(to), fresh.q, s);
+      return;
+    }
+    if (fresh.kind === 'relay' && to.near && from.chain === 'stellar') {
+      void store.submitViaUsdt0(amount, stellarRef(from), to.chain, to.near, fresh.q, s);
       return;
     }
     if (fresh.kind === 'near' && to.near) {
@@ -421,6 +472,10 @@ export function Swap({ store }: { store: WalletStore }) {
         {route?.kind !== 'usdt0' && <div><dt>{t('swapw.slippage')}</dt><dd>{slippage ? `${nf.amount(Number(slippage) / 100, 2)}%` : `${t('swapw.slippageAuto')} · ${nf.amount(bps(route) / 100, 2)}%`}</dd></div>}
       </dl>
 
+      {fresh?.kind === 'relay' && (
+        <Notice className="swapw-relay-note">{t('swapw.relayNote', { network: store.networkName(fresh.q.relay.chain) })}</Notice>
+      )}
+
       {rate !== null && from && to && (
         <div className={cx('swapw-quote', details && 'is-open')}>
           <div className="swapw-quote-head">
@@ -435,11 +490,11 @@ export function Swap({ store }: { store: WalletStore }) {
           </div>
           <div id="swapw-details" className="swapw-quote-body" inert={!details}>
             <dl className="swapw-rows">
-              {fresh && (
+              {minimum !== null && (
                 <div>
                   <dt>{t('swapw.minimum')}</dt>
                   <dd>
-                    {num(fresh.kind === 'usdt0' ? fresh.q.amountReceived : fresh.q.destination.minimum)} {to.symbol}
+                    {num(minimum)} {to.symbol}
                   </dd>
                 </div>
               )}
@@ -451,10 +506,24 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh?.kind === 'usdt0' && (
+              {(fresh?.kind === 'usdt0' || fresh?.kind === 'relay') && (
                 <div>
                   <dt>{t('swapw.bridgeFee')}</dt>
-                  <dd>{num(fresh.q.nativeFee)} XLM</dd>
+                  <dd>{num(fresh.kind === 'usdt0' ? fresh.q.nativeFee : fresh.q.bridge.nativeFee)} XLM</dd>
+                </div>
+              )}
+              {fresh?.kind === 'relay' && (
+                <div>
+                  <dt>{t('swapw.relayFees')}</dt>
+                  <dd>
+                    {[
+                      fresh.q.toUsdt0 && `${num(fresh.q.toUsdt0.fee.amount)} ${from.symbol}`,
+                      `${num(fresh.q.bridge.feeAmount)} USDT0`,
+                      fresh.q.last && `${num(fresh.q.last.fee.amount)} ${fresh.q.last.fee.asset}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' + ')}
+                  </dd>
                 </div>
               )}
               {fresh?.kind === 'usdt0' && Number(fresh.q.dust ?? 0) > 0 && (
@@ -465,7 +534,7 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh && fresh.kind !== 'usdt0' && (
+              {fresh && fresh.kind !== 'usdt0' && fresh.kind !== 'relay' && (
                 <div>
                   <dt>{t('swap.fee')}</dt>
                   <dd>
@@ -477,6 +546,12 @@ export function Swap({ store }: { store: WalletStore }) {
                 <div>
                   <dt>{t('swapw.eta')}</dt>
                   <dd>{t('swapw.seconds', { n: fresh.q.timeEstimateSeconds })}</dd>
+                </div>
+              )}
+              {fresh?.kind === 'relay' && (
+                <div>
+                  <dt>{t('swapw.eta')}</dt>
+                  <dd>{t('swapw.relayEta')}</dd>
                 </div>
               )}
               {!fresh && <div><dt>{t('swapw.estimateNotice')}</dt><dd>≈</dd></div>}
