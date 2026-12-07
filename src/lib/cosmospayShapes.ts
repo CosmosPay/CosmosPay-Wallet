@@ -196,6 +196,7 @@ export const CctpTransferShape = object({
   recipientSetup: bool,
   xdr,
   txHash: str,
+  submitToken: str,
 });
 
 /** The submit's answer: where the transaction stands on the ledger. */

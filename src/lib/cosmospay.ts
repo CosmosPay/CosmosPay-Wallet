@@ -1133,6 +1133,9 @@ export interface CctpTransfer extends CctpQuote {
   feeWallet?: string | null;
   xdr: string;
   txHash: string;
+  /** What the submit must carry: the gateway relays only the transactions it built for this caller. */
+  submitToken: string;
+  expirationLedger?: number;
   expiresAt?: string;
 }
 
@@ -1164,9 +1167,19 @@ export async function createCctpTransfer(apiKey: string, input: CctpTransferInpu
   return postJson<CctpTransfer>(`${gatewayApi()}/v1/cctp/transfers`, input, authHeaders(apiKey), false, CctpTransferShape);
 }
 
-/** Hand back the signed transaction; the gateway relays it and waits for the ledger. */
-export async function submitCctpTransfer(apiKey: string, signedXdr: string): Promise<CctpSubmitResult> {
-  return postJson<CctpSubmitResult>(`${gatewayApi()}/v1/cctp/transfers/submit`, { xdr: signedXdr }, authHeaders(apiKey), false, CctpSubmitResultShape);
+/**
+ * Hand back the signed transaction with the transfer's `submitToken`; the gateway relays it and
+ * waits for the ledger. `PENDING` means it is in the network but not yet final when the gateway
+ * stopped waiting; `FAILED` / `ERROR` that it did not go through.
+ */
+export async function submitCctpTransfer(apiKey: string, signedXdr: string, submitToken: string): Promise<CctpSubmitResult> {
+  return postJson<CctpSubmitResult>(
+    `${gatewayApi()}/v1/cctp/transfers/submit`,
+    { xdr: signedXdr, submitToken },
+    authHeaders(apiKey),
+    false,
+    CctpSubmitResultShape,
+  );
 }
 
 /** Where a burned transfer stands: attested, minting on the destination, or arrived. */

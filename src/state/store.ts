@@ -3243,8 +3243,10 @@ export function useWalletStore() {
       });
       guardSession(epoch);
       const signedXdr = await signEnvelope(transfer.xdr);
-      const res = await cpSubmitCctpTransfer(apiKey, signedXdr);
-      if (res.status !== 'SUCCESS') throw new Error(res.error || t('cctp.failed'));
+      const res = await cpSubmitCctpTransfer(apiKey, signedXdr, transfer.submitToken);
+      // PENDING: in the network, not yet final when the gateway stopped waiting — the burn is out
+      // of our hands, so it is reported as sent, with its hash to follow it by.
+      if (res.status !== 'SUCCESS' && res.status !== 'PENDING') throw new Error(res.error || t('cctp.failed'));
       return { hash: res.hash, recipient };
     },
     [session, network, addressOnNetwork, guardSession, signEnvelope, t],
