@@ -373,6 +373,25 @@ person saw; the last leg is checked like every cross-chain swap (our recipient, 
 relay, its amount, an estimate not under the confirmed minimum). A relay row is the bridge's peer's
 `token()` read on chain, never a server's list. A failure after leg 1 leaves USDT0 in the account,
 and the screen says so.
+**Stellar's USDC to USDC elsewhere always takes the cheaper of two routes** (the user's call,
+2026-12-07: "siempre rutear de forma económica"). The USDC bridge (`lib/cctp.ts`, Circle's
+cross-chain transfer protocol with its forwarding service; the copy says "USDC bridge", never the
+protocol's or Circle's name) and the cross-chain route are quoted together, and the one that
+delivers more wins (`cheapestRoute`; the bridge's figure is its worst case, the other's its
+estimate). Paying with any other Stellar asset, the bridge's side is two legs under one
+confirmation (`DexCctpQuote`): Stellar's market to USDC (adding the trustline first when it is
+missing), then the bridge for what that actually credited, re-quoted and held to the commission rate
+and floor the person saw; a failure after leg 1 leaves USDC in the account, and the screen says so.
+The relay answers only when neither route quotes. The networks are `CCTP_ROUTES`, each one's
+USDC read on chain through the minter's `get_local_token`. The gateway builds ONE Soroban
+transaction (`/v1/cctp/*`): the router's `exec` of the plan's commission, an `approve` of exactly the
+burn to the minter, and `deposit_for_burn_with_hook`, which `assertCctpTemplate` reads node by node.
+Bounds come from the screen: burn + commission ≤ typed, the commission and fee ceiling ≤ the
+quote's, burn − fee ceiling ≥ what the quote said arrives, the picked route's domain, the mint at
+this wallet's own address (its USDC token account on Solana), no destination caller, and the hook
+the wallet computed. Stellar holds USDC in 7 decimals and the protocol carries 6, so a burn is a
+multiple of 10 stroops and the 7th decimal stays as dust. `tests/unit/cctpGuard.test.ts` builds the
+envelopes as a real mainnet transfer recorded them; add a case there before touching the template.
 The token list is a sheet from the bottom on a phone and a dialog in the middle of a PC window
 (`Sheet placement="center"`), like the platform's modal — the user's call: never a bottom sheet on a PC.
 
