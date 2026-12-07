@@ -32,6 +32,7 @@
 // still exposes the payments API behind an entry prefix (default `/cosmos-api`).
 import type { NetworkId } from '@/constants/networks';
 import type { LedgerName } from '@/lib/stellar';
+import type { CrossChainSwapRecord } from '@/lib/activityJournal';
 import { gatewayApi, walletApiBase } from '@/lib/endpoints';
 import { newTraceId } from '@/lib/trace';
 
@@ -179,6 +180,7 @@ import {
   CrossChainAssetListShape,
   CrossChainQuoteShape,
   CrossChainSwapShape,
+  CrossChainSwapListShape,
   Usdt0QuoteShape,
   Usdt0RoutesShape,
   Usdt0TransferShape,
@@ -991,6 +993,14 @@ export async function reportCrossChainDeposit(apiKey: string, id: string, txHash
     false,
     CrossChainSwapShape,
   );
+}
+
+/**
+ * The account's cross-chain swaps, newest first, with where each one stands. The account's own
+ * key only: the gateway refuses the list to the shared public key.
+ */
+export async function listCrossChainSwaps(apiKey: string, take: number): Promise<{ data: CrossChainSwapRecord[] }> {
+  return getJson<{ data: CrossChainSwapRecord[] }>(withQuery(`${gatewayApi()}/v1/cross-chain-swaps`, { take }), apiKey, CrossChainSwapListShape);
 }
 
 /* ------------------------------ USDT0 bridge ----------------------------- */

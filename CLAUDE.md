@@ -203,6 +203,15 @@ keeps `/earn`, history (`canEnter`), a kept session and `store.go` out of its sc
 Activos (every network's holdings, a network filter, each token's network coin on its corner) ·
 Actividad (in days, `ActivityList`; a send is red, mark and amount, money received is green, a swap
 blue, and a commission keeps the ink with its own receipt mark, `FeeIcon` — never a send's arrow) · Análisis (the split by network and asset) · Favoritos.
+**Activity is everything the wallet did, not only Stellar's history** (the user's call, 2026-12-07).
+Horizon lists Stellar's operations alone, so every flow that signs off it — a send or swap on another
+network, a swap that leaves or reaches Stellar, the USDT0 and USDC bridges — records it in the wallet's
+own journal (`lib/activityJournal.ts`, kept per wallet and mode by `state/useActivityJournal.ts`), and
+an account with its own key also reads its cross-chain swaps from the gateway (`GET
+/v1/cross-chain-swaps`) for their status, what arrived and the swaps made elsewhere. `store.activity` is
+both beside Horizon's rows (a Stellar transaction recorded there stands for Horizon's rows of it, the
+commission aside); Home and History show it, the notifications keep `store.history`. A new flow that
+signs records itself before its success screen (`recordSwap` / `recordSend`).
 **The Wallet tab** (`features/wallet/Wallets.tsx`) is everything about the wallet itself, so using
 several networks is one place: the active wallet's addresses — one row per address, not per network
 (the sixteen EVM networks are one 0x account) — with copy and the QR on Receive, the Stellar ledger,

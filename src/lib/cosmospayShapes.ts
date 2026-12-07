@@ -118,6 +118,25 @@ export const CrossChainSwapShape = object({
   timeEstimateSeconds: num,
 });
 
+/** The account's cross-chain swaps, newest first: only the fields the Activity list reads. */
+export const CrossChainSwapListShape = object({
+  data: arrayOf(
+    object({
+      id,
+      status: str,
+      originChain: str,
+      originAsset: str,
+      destinationChain: str,
+      destinationAsset: str,
+      amountIn: amount,
+      amountOutEstimated: amount,
+      amountOut: nullable(str),
+      depositTxHash: nullable(str),
+      createdAt: str,
+    }),
+  ),
+});
+
 /* ------------------------------ USDT0 bridge ----------------------------- */
 
 /** Where USDT0 can go from Stellar. `eid` is what the guard compares the envelope's route to. */

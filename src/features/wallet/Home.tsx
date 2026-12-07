@@ -292,18 +292,18 @@ export function Home({ store }: { store: WalletStore }) {
 
           {tab === 'activity' && (
             <>
-              {store.history.length === 0 && store.historyLoading ? (
+              {store.activity.length === 0 && store.historyLoading ? (
                 <div className="home-panel-wait">
                   <Spinner tone="text" />
                 </div>
               ) : (
                 <ActivityList
                   store={store}
-                  items={store.history.slice(0, HOME_ACTIVITY_ROWS)}
-                  complete={store.history.length <= HOME_ACTIVITY_ROWS}
+                  items={store.activity.slice(0, HOME_ACTIVITY_ROWS)}
+                  complete={store.activity.length <= HOME_ACTIVITY_ROWS}
                 />
               )}
-              {store.history.length > HOME_ACTIVITY_ROWS && (
+              {store.activity.length > HOME_ACTIVITY_ROWS && (
                 <button type="button" onClick={() => store.setScreen('history')} className="link-btn home-more-link">
                   {t('home.allActivity')}
                 </button>

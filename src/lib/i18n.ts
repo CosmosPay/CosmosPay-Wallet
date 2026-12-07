@@ -948,6 +948,8 @@ export const T: Record<string, Record<Lang, string>> = {
   'history.feeSwap': { es: 'Comisión de swap', en: 'Swap fee', pt: 'Taxa de swap', de: 'Swap-Gebühr', fr: 'Frais de swap' },
   'history.feeLiquidity': { es: 'Comisión de liquidez', en: 'Liquidity fee', pt: 'Taxa de liquidez', de: 'Liquiditätsgebühr', fr: 'Frais de liquidité' },
   'history.failed': { es: 'Fallida', en: 'Failed', pt: 'Falhou', de: 'Fehlgeschlagen', fr: 'Échoué' },
+  'history.pending': { es: 'En camino', en: 'On its way', pt: 'A caminho', de: 'Unterwegs', fr: 'En route' },
+  'history.refunded': { es: 'Reembolsado', en: 'Refunded', pt: 'Reembolsado', de: 'Erstattet', fr: 'Remboursé' },
   'history.genesis': { es: 'Inicio de uso de Cosmos Pay', en: 'Started using Cosmos Pay', pt: 'Início de uso do Cosmos Pay', de: 'Start mit Cosmos Pay', fr: 'Début d’utilisation de Cosmos Pay' },
 
   // ---- pay links (CosmosPay) ----

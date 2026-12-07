@@ -168,6 +168,7 @@ import {
   TTL,
   accountKey,
   chainsKey,
+  crossChainActivityKey,
   historyKey,
   networksKey,
   INTENTS_ASSETS_KEY,
@@ -212,6 +213,7 @@ import {
   getAccountState,
   getHistory,
   getPrices,
+  explorerTxUrl,
   networkEnv,
   ledgerName,
   resolveNetwork,
@@ -261,6 +263,7 @@ import {
   quoteCrossChainSwap as cpQuoteCrossChainSwap,
   createCrossChainSwap as cpCreateCrossChainSwap,
   reportCrossChainDeposit as cpReportCrossChainDeposit,
+  listCrossChainSwaps as cpListCrossChainSwaps,
   listUsdt0Routes as cpListUsdt0Routes,
   quoteUsdt0 as cpQuoteUsdt0,
   createUsdt0Transfer as cpCreateUsdt0Transfer,
@@ -301,6 +304,9 @@ import {
   recoverySetupSponsored,
 } from '@/lib/cosmospay';
 import { useToast } from '@/state/useToast';
+import { useActivityJournal } from '@/state/useActivityJournal';
+import { activityId, crossChainSwapEntry, mergeActivity, withGatewaySwaps, type ActivityEntry } from '@/lib/activityJournal';
+import { CROSS_CHAIN_ACTIVITY_TAKE } from '@/constants/activity';
 import { usePreferences, applyLangEarly, applySavedThemeEarly, savedRequireConfirm } from '@/state/usePreferences';
 import { useSigningGate } from '@/state/useSigningGate';
 import { readPaymentRequest, type Sep7Outcome } from '@/lib/sep7';
@@ -511,6 +517,7 @@ const ACCENT = '#ffffff';
  *  consumer see a "changed" value and re-render forever. */
 const EMPTY_PRICES: Record<string, PriceInfo> = {};
 const EMPTY_HISTORY: HistoryOp[] = [];
+const EMPTY_ACTIVITY: ActivityEntry[] = [];
 
 /** Read a SEP-7 `web+stellar:` link from the current URL (?uri=, ?sep7=, or hash). */
 function readIncomingSep7(): string | null {
@@ -775,6 +782,79 @@ export function useWalletStore() {
   const [busy, setBusy] = useState(false);
   const history = useQueryValue<HistoryOp[]>(historyK) ?? EMPTY_HISTORY;
   const [historyLoading, setHistoryLoading] = useState(false);
+  /**
+   * What the wallet did off Stellar's history (lib/activityJournal.ts): its own record, per wallet
+   * and mode, and the account's cross-chain swaps as the gateway reports them (its own key only).
+   * `activity` is what the Activity list shows: both beside Horizon's rows.
+   */
+  const journal = useActivityJournal(meta?.id ?? null, networkEnv(network) === 'dev' ? 'testnet' : 'mainnet');
+  const recordActivity = journal.record;
+  const gatewaySwaps = useQueryValue<ActivityEntry[]>(crossChainActivityKey(scope.net, scope.pub)) ?? EMPTY_ACTIVITY;
+  const activity = useMemo(
+    () => mergeActivity(history, withGatewaySwaps(journal.entries, gatewaySwaps)),
+    [history, journal.entries, gatewaySwaps],
+  );
+  /** A transaction on its own network's explorer, the one the success screen links. */
+  const explorerFor = useCallback(
+    (id: NetworkId, hash: string): string | null => {
+      if (id === 'stellar') return explorerTxUrl(network, hash) || null;
+      const net: ChainNet = networkEnv(network) === 'dev' ? 'testnet' : 'mainnet';
+      if (id === 'solana' || id === 'monad') return (net === 'testnet' ? CHAIN_TESTNET_EXPLORER_TX : CHAIN_EXPLORER_TX)[id](hash);
+      const tpl = networkDefOn(id, net)?.explorerTx;
+      return tpl ? tpl.replace('{tx}', hash) : null;
+    },
+    [network],
+  );
+  /**
+   * A swap the wallet just funded, for the Activity list: `network` is where it signed (`hash`),
+   * `toNetwork` where the output lands. The output is the quote's estimate unless `exact` (a
+   * bridge that says what it delivers); a cross-chain swap's status and final amount come from the
+   * gateway when the account has its own key.
+   */
+  const recordSwap = useCallback(
+    (
+      network: NetworkId,
+      hash: string | null | undefined,
+      p: { fromCode: string; fromAmount: string; code: string; amount: string; toNetwork: NetworkId; swapId?: string; exact?: boolean },
+    ) => {
+      if (!hash) return;
+      recordActivity({
+        id: activityId(network, hash),
+        kind: 'swap',
+        createdAt: new Date().toISOString(),
+        network,
+        hash,
+        explorer: explorerFor(network, hash),
+        code: p.code,
+        amount: p.amount,
+        estimated: !p.exact,
+        fromCode: p.fromCode,
+        fromAmount: p.fromAmount,
+        fromNetwork: network,
+        toNetwork: p.toNetwork,
+        counterparty: null,
+        swapId: p.swapId,
+      });
+    },
+    [recordActivity, explorerFor],
+  );
+  /** A send on a network other than Stellar, for the Activity list. */
+  const recordSend = useCallback(
+    (network: NetworkId, hash: string, code: string, amount: string, to: string) => {
+      recordActivity({
+        id: activityId(network, hash),
+        kind: 'sent',
+        createdAt: new Date().toISOString(),
+        network,
+        hash,
+        explorer: explorerFor(network, hash),
+        code,
+        amount,
+        counterparty: to,
+      });
+    },
+    [recordActivity, explorerFor],
+  );
   const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
 
@@ -792,6 +872,25 @@ export function useWalletStore() {
   const loadHistory = useCallback(async (force = false) => {
     if (!meta) return;
     setHistoryLoading(true);
+    // The account's cross-chain swaps, beside Horizon's rows: their status and what arrived. Only
+    // an account's own key lists them (the shared public key is every anonymous wallet at once),
+    // and only on mainnet, the one mode that swaps across networks. Best-effort: the list shows
+    // the wallet's own record without it.
+    const own = networkEnv(network) === 'prod' ? (cosmosPay?.keys.prod ?? null) : null;
+    if (own) {
+      void run(
+        {
+          key: crossChainActivityKey(networkId, meta.publicKey),
+          fetcher: async () =>
+            (await cpListCrossChainSwaps(own, CROSS_CHAIN_ACTIVITY_TAKE)).data
+              .map((s) => crossChainSwapEntry(s, explorerFor))
+              .filter((e): e is ActivityEntry => e !== null),
+          ttl: TTL.history,
+          retry: 1,
+        },
+        force,
+      ).catch(() => {});
+    }
     try {
       await run(
         {
@@ -806,7 +905,7 @@ export function useWalletStore() {
       setHistoryLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta, network, networkId]);
+  }, [meta, network, networkId, cosmosPay, explorerFor]);
   const {
     theme,
     themePref,
@@ -3050,6 +3149,14 @@ export function useWalletStore() {
           });
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
           cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          recordSwap('stellar', hash, {
+            fromCode: from.code,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: target,
+            swapId: swap.id,
+          });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: quote.destination.asset, chain: target, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -3076,7 +3183,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, t, num],
+    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, recordSwap, t, num],
   );
 
   /* --------------------- USDT0 through the bridge --------------------- */
@@ -3149,6 +3256,14 @@ export function useWalletStore() {
           const signedXdr = await signEnvelope(transfer.xdr);
           const res = await cpSubmitUsdt0Transfer(apiKey, transfer.id, signedXdr, transfer.publicToken);
           if (!res.submitted) throw new Error(res.reason || t('usdt0.failed'));
+          recordSwap('stellar', res.txHash, {
+            fromCode: 'USDT0',
+            fromAmount: res.transfer.amountSent,
+            code: quote.receives,
+            amount: res.transfer.amountReceived,
+            toNetwork: chain,
+            exact: true,
+          });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: 'USDT0', to: quote.receives, chain, amount: sent, received: res.transfer.amountReceived, txHash: res.txHash ?? undefined, crossChain: true },
@@ -3176,7 +3291,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, num],
+    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, recordSwap, t, num],
   );
 
   /* ----------------- USDC through Circle's protocol ----------------- */
@@ -3272,6 +3387,7 @@ export function useWalletStore() {
             maxFee: quote.maxFee,
             minReceive: quote.amountReceived,
           });
+          recordSwap('stellar', hash, { fromCode: 'USDC', fromAmount: amount, code: 'USDC', amount: quote.amountReceived, toNetwork: chain });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: 'USDC', to: 'USDC', chain, amount, received: quote.amountReceived, txHash: hash, crossChain: true },
@@ -3298,7 +3414,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, openAccessKey, requestSignature, exclusive, usdcBridgeOut, refreshAfterOperation, t, num],
+    [session, testMode, openAccessKey, requestSignature, exclusive, usdcBridgeOut, refreshAfterOperation, recordSwap, t, num],
   );
 
   /**
@@ -3378,6 +3494,8 @@ export function useWalletStore() {
             maxFee: bridge.maxFee,
             minReceive: quote.minimum,
           });
+          // Leg 1 is Stellar's own history (the market's row); this is the bridge leg.
+          recordSwap('stellar', hash, { fromCode: 'USDC', fromAmount: usdc, code: 'USDC', amount: bridge.amountReceived, toNetwork: chain });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: 'USDC', chain, amount, received: bridge.amountReceived, txHash: hash, crossChain: true, relay: 'usdc' },
@@ -3410,7 +3528,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, network, openAccessKey, addressOnNetwork, requestSignature, exclusive, guardSession, swapOnStellar, usdcBridgeOut, refreshAfterOperation, t, num],
+    [session, testMode, network, openAccessKey, addressOnNetwork, requestSignature, exclusive, guardSession, swapOnStellar, usdcBridgeOut, refreshAfterOperation, recordSwap, t, num],
   );
 
   /* ------------- out of Stellar through the USDT0 relay ------------- */
@@ -3546,6 +3664,7 @@ export function useWalletStore() {
           // Leg 3, opened first: its deposit address is where the bridge pays. With no leg 3 the
           // bridge lands on this wallet's own address on the relay.
           let payTo = refundTo;
+          let lastLeg: string | undefined;
           if (quote.last) {
             const swap = await cpCreateCrossChainSwap(apiKey, {
               originChain: relay.chain,
@@ -3570,6 +3689,7 @@ export function useWalletStore() {
             }
             if (!atLeast(swap.amountOutEstimated, quote.minimum)) throw new Error(t('xswap.relayPriceMoved'));
             payTo = swap.depositAddress;
+            lastLeg = swap.id;
           }
 
           // Leg 2: the bridge, held to the template like every USDT0 transfer, paying `payTo`.
@@ -3595,6 +3715,16 @@ export function useWalletStore() {
           const signedXdr = await signEnvelope(transfer.xdr);
           const res = await cpSubmitUsdt0Transfer(apiKey, transfer.id, signedXdr, transfer.publicToken);
           if (!res.submitted) throw new Error(res.reason || t('usdt0.failed'));
+          // Leg 1 is Stellar's own history (the market's row); this is the bridge and the last leg,
+          // whose status the gateway reports under `lastLeg`.
+          recordSwap('stellar', res.txHash, {
+            fromCode: 'USDT0',
+            fromAmount: res.transfer.amountSent,
+            code: destCode,
+            amount: quote.amount,
+            toNetwork: target,
+            swapId: lastLeg,
+          });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: destCode, chain: target, amount, received: quote.amount, txHash: res.txHash ?? undefined, crossChain: true, relay: relay.chain },
@@ -3627,7 +3757,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, exclusive, guardSession, swapOnStellar, signEnvelope, t, num],
+    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, exclusive, guardSession, swapOnStellar, signEnvelope, recordSwap, t, num],
   );
 
   /* ------------------ paying from Solana / Monad ------------------- */
@@ -3942,6 +4072,7 @@ export function useWalletStore() {
           } finally {
             secret.fill(0);
           }
+          recordSend(chain, hash, token.symbol, amount, destination);
           setSuccessInfo({
             kind: 'ok',
             title: t('chainSend.success'),
@@ -3963,7 +4094,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, chainNet, exclusive, requestSignature, chainSigner, guardSession, chainSwapMessage, loadChainHoldings, t, num],
+    [session, chainNet, exclusive, requestSignature, chainSigner, guardSession, chainSwapMessage, loadChainHoldings, recordSend, t, num],
   );
 
   /** A fresh read of one network's balances (the send form's); null when it cannot be read. */
@@ -4023,6 +4154,7 @@ export function useWalletStore() {
           } finally {
             secret.fill(0);
           }
+          recordSend(net, hash, token.symbol, amount, destination);
           setSuccessInfo({
             kind: 'ok',
             title: t('chainSend.success'),
@@ -4045,7 +4177,7 @@ export function useWalletStore() {
         }
       });
     },
-    [refreshAfterOperation, session, chainNet, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, submitChainSend, loadNetworkHoldings, t, num],
+    [refreshAfterOperation, session, chainNet, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, submitChainSend, loadNetworkHoldings, recordSend, t, num],
   );
 
   /* ------------------------------ WalletConnect ------------------------------ */
@@ -4190,6 +4322,7 @@ export function useWalletStore() {
           }
           guardSession(epoch);
           const res = await cpSubmitChainSwap(apiKey, swap.id, signed);
+          recordSwap(chain, res.txHash, { fromCode: from.symbol, fromAmount: amount, code: to.symbol, amount: swap.destEstimated, toNetwork: chain });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.symbol, to: to.symbol, chain, amount, received: swap.destEstimated, txHash: res.txHash },
@@ -4216,7 +4349,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, meta, openAccessKey, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, loadChainHoldings, t, num],
+    [session, meta, openAccessKey, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, loadChainHoldings, recordSwap, t, num],
   );
 
   /** The request a cross-chain swap from Solana / Monad sends: both ends are our own. */
@@ -4304,6 +4437,14 @@ export function useWalletStore() {
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
           cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          recordSwap(origin, hash, {
+            fromCode: from.symbol,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: dest.chain,
+            swapId: swap.id,
+          });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: {
@@ -4344,7 +4485,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, t, num],
+    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, recordSwap, t, num],
   );
 
   /* ------------------------- liquidity pools ---------------------- */
@@ -4548,6 +4689,14 @@ export function useWalletStore() {
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
           cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          recordSwap(origin, hash, {
+            fromCode: from.symbol,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: dest.chain,
+            swapId: swap.id,
+          });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.symbol, to: quote.destination.asset, origin, chain: dest.chain, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -4575,7 +4724,7 @@ export function useWalletStore() {
         }
       });
     },
-    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, t, num],
+    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, recordSwap, t, num],
   );
   const cosmosApiKey = useCallback((): string | null => {
     const apiKey = cosmosPay?.keys[networkEnv(network)] ?? null;
@@ -7924,6 +8073,8 @@ export function useWalletStore() {
     loading,
     busy,
     history,
+    /** Horizon's rows with the wallet's own record (other networks, cross-chain swaps): the Activity list. */
+    activity,
     historyLoading,
     loadHistory,
     toast,
