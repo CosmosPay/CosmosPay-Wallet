@@ -19,6 +19,7 @@ import { USDC_STELLAR } from '@/constants/cctp';
 import { USDT0_STELLAR } from '@/constants/usdt0';
 import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
 import { SwapTokenPicker, TokenMark } from '@/features/money/SwapTokenPicker';
+import { useCoinFeeReserve } from '@/hooks/useCoinFeeReserve';
 import { CHAIN_SWAP_SLIPPAGE_BPS, CHAIN_TOKENS_BY_NET, NATIVE_RESERVE, type ChainToken } from '@/constants/chains';
 import { CROSS_CHAIN_SLIPPAGE_BPS, QUOTE_DEBOUNCE_MS, QUOTE_REFRESH_MS } from '@/constants/swap';
 import { NETWORKS, SEND_FEE_RESERVE, type NetworkId, type NetworkToken } from '@/constants/networks';
@@ -110,12 +111,13 @@ export function Swap({ store }: { store: WalletStore }) {
     const n = unitsOf(tk);
     return n !== null && n > 0 ? nf.amount(n, 6) : null;
   };
-  // What can be paid: XLM keeps its reserve, a network's coin its fee reserve.
-  const spendable = (tk: SwapToken): number => {
+  // What can be paid: XLM keeps its reserve, a network's coin its fee: on an EVM network the fee
+  // at today's gas (`live`, from `useCoinFeeReserve`), else the network's fixed fee reserve.
+  const spendable = (tk: SwapToken, live: bigint | null): number => {
     const n = unitsOf(tk) ?? 0;
     if (tk.chain === 'stellar') return tk.contract === null ? spendableXlm(store.account) : n;
     if (tk.contract !== null) return n;
-    const reserve = LEGACY(tk.chain) ? NATIVE_RESERVE[tk.chain] : SEND_FEE_RESERVE[tk.chain] ?? 0n;
+    const reserve = LEGACY(tk.chain) ? NATIVE_RESERVE[tk.chain] : live ?? SEND_FEE_RESERVE[tk.chain] ?? 0n;
     return Math.max(0, n - (parseFloat(fromMinorUnits(reserve, tk.decimals) ?? '0') || 0));
   };
 
@@ -136,7 +138,8 @@ export function Swap({ store }: { store: WalletStore }) {
     );
   }, [catalog, payable]);
   const from = payable.find((x) => x.key === fromKey) ?? null;
-  const receivable = useMemo(() => (from ? receivableFrom(from, catalog, env, receives) : []), [from, catalog, env, addressOn]);
+  const coinReserve = useCoinFeeReserve(from && from.contract === null && from.chain !== 'stellar' && !LEGACY(from.chain) ? from.chain : null, env);
+  const receivable =useMemo(() => (from ? receivableFrom(from, catalog, env, receives) : []), [from, catalog, env, addressOn]);
   useEffect(() => {
     if (!from) return;
     setToKey((k) =>
@@ -158,7 +161,7 @@ export function Swap({ store }: { store: WalletStore }) {
   const slipRef = useRef<HTMLButtonElement>(null);
 
   const amt = parseFloat(amount) || 0;
-  const avail = from ? spendable(from) : 0;
+  const avail = from ? spendable(from, coinReserve) : 0;
   const insufficient = amt > 0 && amt > avail;
   const bps = (r: SwapRoute | null) =>
     slippage ? Number(slippage) : r?.kind === 'near' ? CROSS_CHAIN_SLIPPAGE_BPS : r?.kind === 'dex' && r.chain !== 'stellar' ? CHAIN_SWAP_SLIPPAGE_BPS : DEFAULT_SLIPPAGE_BPS;
