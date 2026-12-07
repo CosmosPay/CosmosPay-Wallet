@@ -166,6 +166,56 @@ export const Usdt0SubmitResultShape = object({
   transfer: object({ id, amountSent: amount, amountReceived: amount }),
 });
 
+/* ------------------------------ USDC bridge ------------------------------ */
+
+/**
+ * A USDC transfer's quote. The figures the guard reads (`amount`, `feeAmount`, `maxFee`) are
+ * asserted to be amounts; the guard's bounds still come from the screen that rendered this.
+ */
+export const CctpQuoteShape = object({
+  to: str,
+  domain: num,
+  amount,
+  feeBps: num,
+  feeAmount: amount,
+  amountBurned: amount,
+  maxFee: amount,
+  amountReceived: amount,
+  minFinalityThreshold: num,
+  recipientSetup: bool,
+  timeEstimateSeconds: num,
+});
+
+/** A built transfer: the quote's fields, the unsigned `xdr`, and what it names. */
+export const CctpTransferShape = object({
+  to: str,
+  domain: num,
+  amountBurned: amount,
+  maxFee: amount,
+  amountReceived: amount,
+  recipientSetup: bool,
+  xdr,
+  txHash: str,
+  submitToken: str,
+});
+
+/** The submit's answer: where the transaction stands on the ledger. */
+export const CctpSubmitResultShape = object({
+  hash: str,
+  status: str,
+  ledger: nullable(num),
+  error: nullable(str),
+});
+
+/** Where a transfer stands after the burn: the attestation, then the mint on the destination. */
+export const CctpTransferStatusShape = object({
+  hash: str,
+  status: str,
+  forwardTxHash: nullable(str),
+  destinationTxHash: nullable(str),
+  amountReceived: nullable(amount),
+});
+
 /* ------------------------- backup recovery shares ------------------------ */
 
 /** A filed half: only the receipt comes back. */

@@ -183,6 +183,10 @@ import {
   Usdt0RoutesShape,
   Usdt0TransferShape,
   Usdt0SubmitResultShape,
+  CctpQuoteShape,
+  CctpTransferShape,
+  CctpSubmitResultShape,
+  CctpTransferStatusShape,
   RecoveryShareFiledShape,
   RecoveryShareListShape,
   ChainSwapShape,
@@ -1080,6 +1084,107 @@ export async function submitUsdt0Transfer(apiKey: string, id: string, signedXdr:
     false,
     Usdt0SubmitResultShape,
   );
+}
+
+/* ------------------------------ USDC bridge ------------------------------ */
+/*
+ * Stellar's USDC to USDC on another network through Circle's cross-chain transfer protocol
+ * (lib/cctp.ts): burned on Stellar, minted on the destination by Circle's forwarding service, its
+ * fee taken out of what is minted. The gateway builds one Soroban transaction for the holder, the
+ * wallet checks it (the `cctp` intent in lib/txGuard.ts), signs it and hands it back. Mainnet only.
+ */
+
+export interface CctpQuote {
+  to: string;
+  /** The destination's domain in the protocol: what the transaction names it by. */
+  domain: number;
+  /** What the person pays in total, commission included. */
+  amount: string;
+  /** The plan's commission rate and amount, in USDC, taken out of `amount`. */
+  feeBps: number;
+  feeAmount: string;
+  /** What is burned: `amount` less the commission, cut to the protocol's six decimals. */
+  amountBurned: string;
+  /** Decimals past the sixth: they stay in the account. */
+  dust?: string;
+  /** Circle's fee ceiling (the mint on the destination and the protocol's fee), out of the burn. */
+  maxFee: string;
+  /** What arrives at worst: the burn less `maxFee`. */
+  amountReceived: string;
+  finality?: string;
+  minFinalityThreshold: number;
+  /** Solana only: the forwarder also opens the owner's USDC token account (its cost is in `maxFee`). */
+  recipientSetup: boolean;
+  timeEstimateSeconds: number;
+}
+
+export interface CctpTransferInput {
+  source: string;
+  to: string;
+  recipient: string;
+  amount: string;
+  /** The fee ceiling the person saw: the gateway refuses to build above it. */
+  maxFee?: string;
+}
+
+export interface CctpTransfer extends CctpQuote {
+  source?: string;
+  recipient?: string;
+  feeWallet?: string | null;
+  xdr: string;
+  txHash: string;
+  /** What the submit must carry: the gateway relays only the transactions it built for this caller. */
+  submitToken: string;
+  expirationLedger?: number;
+  expiresAt?: string;
+}
+
+export interface CctpSubmitResult {
+  hash: string;
+  status: string;
+  ledger: number | null;
+  error: string | null;
+}
+
+export type CctpPhase = 'pending' | 'attesting' | 'forwarding' | 'complete' | 'failed';
+
+export interface CctpTransferStatus {
+  hash: string;
+  status: CctpPhase | string;
+  forwardTxHash: string | null;
+  destinationTxHash: string | null;
+  delayReason?: string | null;
+  amountReceived: string | null;
+}
+
+/** Price a transfer: the commission, Circle's fee ceiling and what arrives at worst. */
+export async function quoteCctp(apiKey: string, input: { to: string; amount: string; recipient?: string }): Promise<CctpQuote> {
+  return postJson<CctpQuote>(`${gatewayApi()}/v1/cctp/quote`, input, authHeaders(apiKey), false, CctpQuoteShape);
+}
+
+/** Build the transfer: the unsigned transaction the holder signs. */
+export async function createCctpTransfer(apiKey: string, input: CctpTransferInput): Promise<CctpTransfer> {
+  return postJson<CctpTransfer>(`${gatewayApi()}/v1/cctp/transfers`, input, authHeaders(apiKey), false, CctpTransferShape);
+}
+
+/**
+ * Hand back the signed transaction with the transfer's `submitToken`; the gateway relays it and
+ * waits for the ledger. `PENDING` means it is in the network but not yet final when the gateway
+ * stopped waiting; `FAILED` / `ERROR` that it did not go through.
+ */
+export async function submitCctpTransfer(apiKey: string, signedXdr: string, submitToken: string): Promise<CctpSubmitResult> {
+  return postJson<CctpSubmitResult>(
+    `${gatewayApi()}/v1/cctp/transfers/submit`,
+    { xdr: signedXdr, submitToken },
+    authHeaders(apiKey),
+    false,
+    CctpSubmitResultShape,
+  );
+}
+
+/** Where a burned transfer stands: attested, minting on the destination, or arrived. */
+export async function getCctpTransfer(apiKey: string, hash: string): Promise<CctpTransferStatus> {
+  return getJson<CctpTransferStatus>(`${gatewayApi()}/v1/cctp/transfers/${encodeURIComponent(hash)}`, apiKey, CctpTransferStatusShape);
 }
 
 /* ------------------------- Solana / Monad swaps -------------------------- */

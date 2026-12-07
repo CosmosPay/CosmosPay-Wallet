@@ -11,9 +11,11 @@ import { isDesktopLayout } from '@/lib/layout';
 import { fromMinorUnits, sanitizeDecimalInput } from '@/lib/amount';
 import { spendableXlm } from '@/lib/balances';
 import { registrySnapshot } from '@/lib/assetRegistry';
-import { DEFAULT_SLIPPAGE_BPS, type CrossChainQuote, type SwapQuote, type Usdt0Quote } from '@/lib/cosmospay';
+import { DEFAULT_SLIPPAGE_BPS, type CctpQuote, type CrossChainQuote, type SwapQuote, type Usdt0Quote } from '@/lib/cosmospay';
 import { bridgedAmount } from '@/lib/usdt0';
 import { relayAnswers, relayXlmNeed, type RelayQuote } from '@/lib/usdt0Relay';
+import { cctpRouteFor, cheapestRoute, isUsdcOnStellar, type DexCctpQuote } from '@/lib/cctp';
+import { USDC_STELLAR } from '@/constants/cctp';
 import { USDT0_STELLAR } from '@/constants/usdt0';
 import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
 import { SwapTokenPicker, TokenMark } from '@/features/money/SwapTokenPicker';
@@ -32,7 +34,11 @@ type Quoted =
   | { kind: 'near'; q: CrossChainQuote }
   | { kind: 'usdt0'; q: Usdt0Quote }
   /** Out of Stellar through the USDT0 relay: only when the cross-chain route refused the pair. */
-  | { kind: 'relay'; q: RelayQuote };
+  | { kind: 'relay'; q: RelayQuote }
+  /** Stellar's USDC to USDC elsewhere through the USDC bridge, when it delivers more. */
+  | { kind: 'cctp'; q: CctpQuote }
+  /** Any other Stellar asset: Stellar's market to USDC, then the USDC bridge. */
+  | { kind: 'dexCctp'; q: DexCctpQuote };
 type QuoteState = { status: 'idle' | 'loading' | 'ready' | 'error'; data: Quoted | null; error: string; key: string };
 
 const LEGACY = (c: NetworkId): c is 'solana' | 'monad' => c === 'solana' || c === 'monad';
@@ -50,6 +56,9 @@ const LEGACY = (c: NetworkId): c is 'solana' | 'monad' => c === 'solana' || c ==
  * bridge (one Soroban transaction, 1:1, its fee in XLM). When the cross-chain route refuses a pair
  * out of Stellar, the swap goes through the USDT0 relay instead (lib/usdt0Relay.ts): Stellar's market
  * to USDT0, the bridge, the cross-chain route from there; dearer and slower, and said so on screen.
+ * USDC on a network the USDC bridge reaches (lib/cctp.ts), paid from Stellar, is quoted on both
+ * routes at once and goes by whichever delivers more: the bridge straight from Stellar's USDC, or
+ * Stellar's market to USDC first for any other asset.
  * The wallet pays from networks it signs on and
  * receives on its own address — wherever the output lands is this wallet's. A test network swaps
  * on Stellar's market only. The flows, their checks and signatures are the store's.
@@ -177,6 +186,36 @@ export function Swap({ store }: { store: WalletStore }) {
       return q ? { kind: 'dex', q } : null;
     }
     if (!to.near) return null;
+    // USDC out of Stellar: the USDC bridge (straight from Stellar's USDC, or after Stellar's market
+    // for any other asset) and the cross-chain route are asked together, and the swap goes by
+    // whichever delivers more. Only when neither quotes does the relay answer.
+    const usdcBridge = from.chain === 'stellar' && env === 'mainnet' ? cctpRouteFor(to) : null;
+    if (usdcBridge) {
+      const paysUsdc = isUsdcOnStellar(stellarRef(from));
+      const [bridge, near] = await Promise.allSettled([
+        paysUsdc ? store.quoteCctp(amount, to.chain) : store.quoteViaUsdcBridge(amount, stellarRef(from), to.chain, bps({ kind: 'dex', chain: 'stellar' })),
+        store.quoteCrossChain(amount, stellarRef(from), to.chain, to.near, s),
+      ]);
+      const viaBridge = bridge.status === 'fulfilled' ? bridge.value : null;
+      const viaNear = near.status === 'fulfilled' ? near.value : null;
+      const bridged: { value: Quoted; out: string }[] = !viaBridge
+        ? []
+        : 'toUsdc' in viaBridge
+          ? [{ value: { kind: 'dexCctp', q: viaBridge }, out: viaBridge.amount }]
+          : [{ value: { kind: 'cctp', q: viaBridge }, out: viaBridge.amountReceived }];
+      const best = cheapestRoute<Quoted>([
+        ...bridged,
+        ...(viaNear ? [{ value: { kind: 'near' as const, q: viaNear }, out: viaNear.destination.amount }] : []),
+      ]);
+      if (best) return best;
+      const refusal = near.status === 'rejected' ? near.reason : bridge.status === 'rejected' ? bridge.reason : null;
+      if (near.status === 'rejected' && relayAnswers(near.reason)) {
+        const r = await store.quoteViaUsdt0(amount, stellarRef(from), to.chain, to.near, s);
+        if (r) return { kind: 'relay', q: r };
+      }
+      if (refusal) throw refusal;
+      return null;
+    }
     if (from.chain === 'stellar') {
       // The direct route first, every time; the relay only answers its refusal, so the swap goes
       // back to the direct route on its own once that takes Stellar again.
@@ -241,8 +280,18 @@ export function Swap({ store }: { store: WalletStore }) {
         ? fresh.q.amountReceived
         : fresh.kind === 'relay'
           ? fresh.q.amount
-          : fresh.q.destination.amount;
-  const minimum = !fresh ? null : fresh.kind === 'usdt0' ? fresh.q.amountReceived : fresh.kind === 'relay' ? fresh.q.minimum : fresh.q.destination.minimum;
+          : fresh.kind === 'cctp'
+            ? fresh.q.amountReceived
+            : fresh.kind === 'dexCctp'
+              ? fresh.q.amount
+              : fresh.q.destination.amount;
+  const minimum = !fresh
+    ? null
+    : fresh.kind === 'usdt0' || fresh.kind === 'cctp'
+      ? fresh.q.amountReceived
+      : fresh.kind === 'relay' || fresh.kind === 'dexCctp'
+        ? fresh.q.minimum
+        : fresh.q.destination.minimum;
   // Before the quote: NEAR Intents' listed prices, or 1:1 through the bridge.
   const bridged = route?.kind === 'usdt0' ? bridgedAmount(amount) : null;
   const estimate = !out && from && to ? (route?.kind === 'usdt0' ? (bridged ? Number(bridged) : null) : estimateOut(amt, from, to)) : null;
@@ -256,7 +305,11 @@ export function Swap({ store }: { store: WalletStore }) {
       ? ''
       : fresh?.kind === 'relay'
         ? t('swapw.venue.relay', { network: store.networkName(fresh.q.relay.chain) })
-        : route.kind === 'near'
+        : fresh?.kind === 'cctp'
+          ? t('swapw.venue.cctp')
+          : fresh?.kind === 'dexCctp'
+            ? `${t('swapw.venue.stellar')} + ${t('swapw.venue.cctp')}`
+            : route.kind === 'near'
           ? t('swapw.venue.near')
           : route.kind === 'usdt0'
             ? t('swapw.venue.usdt0')
@@ -277,6 +330,13 @@ export function Swap({ store }: { store: WalletStore }) {
       const need = Number(fresh.q.nativeFeeLimit);
       if (spendableXlm(store.account) < need) return { label: t('swapw.ctaNeedXlm', { amount: num(need, 2) }), ok: false };
       return { label: t('swapw.ctaBridge', { network: store.networkName(to.chain) }), ok: true };
+    }
+    if (fresh.kind === 'cctp') return { label: t('swapw.ctaBridge', { network: store.networkName(to.chain) }), ok: true };
+    if (fresh.kind === 'dexCctp') {
+      // Leg 1 adds the USDC trustline when the account has none: its reserve, beside the XLM paid.
+      const hasLine = !!store.account?.balances.some((b) => !b.isNative && b.code === USDC_STELLAR.code && b.issuer === USDC_STELLAR.issuer);
+      const need = relayXlmNeed('0', hasLine);
+      if (need > 0 && spendableXlm(store.account) - (from.contract === null ? amt : 0) < need) return { label: t('swapw.ctaNeedXlm', { amount: num(need, 2) }), ok: false };
     }
     if (fresh.kind === 'relay') {
       // The bridge's XLM fee, and the USDT0 trustline's reserve when leg 1 has to add it, beside
@@ -299,6 +359,14 @@ export function Swap({ store }: { store: WalletStore }) {
     if (fresh.kind === 'dex' && route.kind === 'dex') {
       if (route.chain === 'stellar') void store.submitSwap(amount, stellarRef(from), stellarRef(to), fresh.q, s);
       else void store.submitChainSwap(route.chain as 'solana' | 'monad', amount, chainToken(from), chainToken(to), fresh.q, s);
+      return;
+    }
+    if (fresh.kind === 'cctp' && from.chain === 'stellar') {
+      void store.submitCctp(amount, to.chain, fresh.q);
+      return;
+    }
+    if (fresh.kind === 'dexCctp' && from.chain === 'stellar') {
+      void store.submitViaUsdcBridge(amount, stellarRef(from), to.chain, fresh.q, bps({ kind: 'dex', chain: 'stellar' }));
       return;
     }
     if (fresh.kind === 'relay' && to.near && from.chain === 'stellar') {
@@ -469,7 +537,7 @@ export function Swap({ store }: { store: WalletStore }) {
 
       <dl className="swapw-overview">
         <div><dt>{t('swapw.route')}</dt><dd>{venue || '—'}</dd></div>
-        {route?.kind !== 'usdt0' && <div><dt>{t('swapw.slippage')}</dt><dd>{slippage ? `${nf.amount(Number(slippage) / 100, 2)}%` : `${t('swapw.slippageAuto')} · ${nf.amount(bps(route) / 100, 2)}%`}</dd></div>}
+        {route?.kind !== 'usdt0' && fresh?.kind !== 'cctp' && <div><dt>{t('swapw.slippage')}</dt><dd>{slippage ? `${nf.amount(Number(slippage) / 100, 2)}%` : `${t('swapw.slippageAuto')} · ${nf.amount(bps(fresh?.kind === 'dexCctp' ? { kind: 'dex', chain: 'stellar' } : route) / 100, 2)}%`}</dd></div>}
       </dl>
 
       {fresh?.kind === 'relay' && (
@@ -498,7 +566,7 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh?.kind === 'usdt0' && Number(fresh.q.feeAmount) > 0 && (
+              {(fresh?.kind === 'usdt0' || fresh?.kind === 'cctp') && Number(fresh.q.feeAmount) > 0 && (
                 <div>
                   <dt>{t('swap.fee')}</dt>
                   <dd>
@@ -510,6 +578,18 @@ export function Swap({ store }: { store: WalletStore }) {
                 <div>
                   <dt>{t('swapw.bridgeFee')}</dt>
                   <dd>{num(fresh.kind === 'usdt0' ? fresh.q.nativeFee : fresh.q.bridge.nativeFee)} XLM</dd>
+                </div>
+              )}
+              {(fresh?.kind === 'cctp' || fresh?.kind === 'dexCctp') && (
+                <div>
+                  <dt>{t('swapw.bridgeFee')}</dt>
+                  <dd>{num(fresh.kind === 'cctp' ? fresh.q.maxFee : fresh.q.bridge.maxFee)} USDC</dd>
+                </div>
+              )}
+              {fresh?.kind === 'dexCctp' && (
+                <div>
+                  <dt>{t('swapw.relayFees')}</dt>
+                  <dd>{`${num(fresh.q.toUsdc.fee.amount)} ${from.symbol} + ${num(fresh.q.bridge.feeAmount)} USDC`}</dd>
                 </div>
               )}
               {fresh?.kind === 'relay' && (
@@ -526,7 +606,7 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh?.kind === 'usdt0' && Number(fresh.q.dust ?? 0) > 0 && (
+              {(fresh?.kind === 'usdt0' || fresh?.kind === 'cctp') && Number(fresh.q.dust ?? 0) > 0 && (
                 <div>
                   <dt>{t('swapw.dust')}</dt>
                   <dd>
@@ -534,7 +614,7 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh && fresh.kind !== 'usdt0' && fresh.kind !== 'relay' && (
+              {fresh && fresh.kind !== 'usdt0' && fresh.kind !== 'relay' && fresh.kind !== 'cctp' && fresh.kind !== 'dexCctp' && (
                 <div>
                   <dt>{t('swap.fee')}</dt>
                   <dd>
@@ -542,10 +622,10 @@ export function Swap({ store }: { store: WalletStore }) {
                   </dd>
                 </div>
               )}
-              {fresh?.kind === 'near' && (
+              {(fresh?.kind === 'near' || fresh?.kind === 'cctp' || fresh?.kind === 'dexCctp') && (
                 <div>
                   <dt>{t('swapw.eta')}</dt>
-                  <dd>{t('swapw.seconds', { n: fresh.q.timeEstimateSeconds })}</dd>
+                  <dd>{t('swapw.seconds', { n: fresh.kind === 'dexCctp' ? fresh.q.bridge.timeEstimateSeconds : fresh.q.timeEstimateSeconds })}</dd>
                 </div>
               )}
               {fresh?.kind === 'relay' && (

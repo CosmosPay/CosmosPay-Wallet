@@ -126,6 +126,8 @@ import { expire, hydrate, invalidate, run } from '@/lib/query';
 import { bridgedAmount, evmAddressToBytes32, type Usdt0Route } from '@/lib/usdt0';
 import { atLeast, bridgeQuoteHonours, creditedUsdt0, landsDirectly, relayCandidates, relayMinimum, type RelayQuote } from '@/lib/usdt0Relay';
 import { RELAY_BALANCE_READ_MS, RELAY_BALANCE_READS, USDT0_ROUTES_TTL_MS, USDT0_STELLAR } from '@/constants/usdt0';
+import { CCTP_ROUTES, USDC_STELLAR } from '@/constants/cctp';
+import { cctpHook, cctpMintRecipient, cctpRequoteHonours, dexCctpMinimum, type DexCctpQuote } from '@/lib/cctp';
 import { AFTER_OPERATION_REREAD_MS } from '@/constants/home';
 import { useQueryValue } from '@/hooks/useQuery';
 import { useDeviceAuth } from '@/state/useDeviceAuth';
@@ -263,6 +265,9 @@ import {
   quoteUsdt0 as cpQuoteUsdt0,
   createUsdt0Transfer as cpCreateUsdt0Transfer,
   submitUsdt0Transfer as cpSubmitUsdt0Transfer,
+  quoteCctp as cpQuoteCctp,
+  createCctpTransfer as cpCreateCctpTransfer,
+  submitCctpTransfer as cpSubmitCctpTransfer,
   createChainSwap as cpCreateChainSwap,
   submitChainSwap as cpSubmitChainSwap,
   signInEmailStart,
@@ -292,6 +297,7 @@ import {
   type CrossChainTarget,
   type CrossChainNetwork,
   type Usdt0Quote,
+  type CctpQuote,
   recoverySetupSponsored,
 } from '@/lib/cosmospay';
 import { useToast } from '@/state/useToast';
@@ -3171,6 +3177,240 @@ export function useWalletStore() {
       });
     },
     [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, num],
+  );
+
+  /* ----------------- USDC through Circle's protocol ----------------- */
+  // Stellar's USDC to USDC on a network in `CCTP_ROUTES` (lib/cctp.ts): burned on Stellar, minted
+  // on the destination by Circle's forwarding service, its fee out of what is minted. No market and
+  // no slippage, so the swap screen asks it beside the cross-chain route and takes whichever
+  // delivers more. The gateway builds ONE Soroban transaction; the guard's `cctp` template matches
+  // every authorization in it against the quote. It always mints at this wallet's own address.
+
+  /** Price sending `amount` of Stellar's USDC to `chain`; null where no pinned route reaches. */
+  const quoteCctp = useCallback(
+    async (amount: string, chain: NetworkId): Promise<CctpQuote | null> => {
+      const apiKey = openAccessKey();
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!apiKey || testMode || !route || !recipient) return null;
+      // With the recipient, the gateway knows whether a Solana token account has to be opened.
+      const q = await cpQuoteCctp(apiKey, { to: chain, amount, recipient });
+      // A quote for another domain than the pinned route's is not a quote of this transfer.
+      return q.domain === route.domain ? q : null;
+    },
+    [openAccessKey, addressOnNetwork, testMode],
+  );
+
+  /**
+   * The bridge leg itself: build the transfer for `amount`, hold it to the template with the bounds
+   * the caller confirmed, sign it and relay it. Throws on anything short of the burn on the ledger.
+   */
+  const usdcBridgeOut = useCallback(
+    async (
+      apiKey: string,
+      epoch: number,
+      amount: string,
+      chain: NetworkId,
+      quote: CctpQuote,
+      bounds: { maxCommission: string; maxFee: string; minReceive: string },
+    ): Promise<{ hash: string; recipient: string }> => {
+      if (!session) throw new Error(t('cctp.failed'));
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[chain].name }));
+      if (!route || route.domain !== quote.domain) throw new Error(t('cctp.failed'));
+      const mintRecipient = cctpMintRecipient(route, recipient);
+      if (!mintRecipient) throw new Error(t('cctp.failed'));
+      const transfer = await cpCreateCctpTransfer(apiKey, { source: session.publicKey, to: chain, recipient, amount, maxFee: bounds.maxFee });
+      // Whether the forwarder also opens our Solana token account is the one thing taken from the
+      // reply: either way the hook's bytes are the wallet's own and name only our key, and what it
+      // costs is still held to the fee ceiling and the floor below.
+      const hook = cctpHook(route, recipient, transfer.recipientSetup);
+      if (!hook) throw new Error(t('cctp.failed'));
+      // Every bound is the caller's: what was typed or credited, the quote the person confirmed,
+      // the route picked, this wallet's own address. Never from `transfer`, the reply with the XDR.
+      assertSafeToSign(network, transfer.xdr, {
+        signer: session.publicKey,
+        intent: 'cctp',
+        destinations: 'self',
+        maxSend: amount,
+        maxCommission: bounds.maxCommission,
+        maxFee: bounds.maxFee,
+        minReceive: bounds.minReceive,
+        domain: route.domain,
+        mintRecipient,
+        hook,
+      });
+      guardSession(epoch);
+      const signedXdr = await signEnvelope(transfer.xdr);
+      const res = await cpSubmitCctpTransfer(apiKey, signedXdr, transfer.submitToken);
+      // PENDING: in the network, not yet final when the gateway stopped waiting — the burn is out
+      // of our hands, so it is reported as sent, with its hash to follow it by.
+      if (res.status !== 'SUCCESS' && res.status !== 'PENDING') throw new Error(res.error || t('cctp.failed'));
+      return { hash: res.hash, recipient };
+    },
+    [session, network, addressOnNetwork, guardSession, signEnvelope, t],
+  );
+
+  /** Build, check, sign and relay the transfer the screen quoted. Lands on the success screen. */
+  const submitCctp = useCallback(
+    async (amount: string, chain: NetworkId, quote: CctpQuote) => {
+      if (!session || testMode) return;
+      const apiKey = openAccessKey();
+      if (!apiKey) return;
+      await exclusive.run('swap', async () => {
+        const epoch = sessionEpochRef.current;
+        const okSig = await requestSignature({
+          title: t('cctp.confirmTitle'),
+          message: t('cctp.confirmMsg', { amount: num.decimal(amount), dest: num.decimal(quote.amountReceived), network: NETWORKS[chain].name }),
+        });
+        if (!okSig) return;
+        setBusy(true);
+        try {
+          const { hash, recipient } = await usdcBridgeOut(apiKey, epoch, amount, chain, quote, {
+            maxCommission: quote.feeAmount,
+            maxFee: quote.maxFee,
+            minReceive: quote.amountReceived,
+          });
+          report(EVENT.swapSubmitted, {
+            category: 'transaction',
+            props: { from: 'USDC', to: 'USDC', chain, amount, received: quote.amountReceived, txHash: hash, crossChain: true },
+          });
+          setSuccessInfo({
+            kind: 'ok',
+            title: t('cctp.success'),
+            msg: t('cctp.successMsg', { network: NETWORKS[chain].name }),
+            rows: [
+              { label: t('usdt0.sent'), val: `${num.decimal(amount)} USDC` },
+              { label: t('usdt0.receives'), val: `${num.decimal(quote.amountReceived)} USDC` },
+              { label: t('xswap.to'), val: `${recipient.slice(0, 6)}…${recipient.slice(-6)}` },
+            ],
+            hash,
+          });
+          setScreen('success');
+        } catch (e) {
+          reportError(EVENT.swapFailed, e, { from: 'USDC', to: 'USDC', amount, chain, crossChain: true });
+          setSuccessInfo({ kind: 'err', title: t('cctp.failed'), msg: (e as Error).message, rows: [] });
+          setScreen('success');
+        } finally {
+          setBusy(false);
+          refreshAfterOperation();
+        }
+      });
+    },
+    [session, testMode, openAccessKey, requestSignature, exclusive, usdcBridgeOut, refreshAfterOperation, t, num],
+  );
+
+  /**
+   * Any other Stellar asset to USDC elsewhere: Stellar's market to USDC, then the bridge for that
+   * USDC (lib/cctp.ts `DexCctpQuote`). Null where no pinned route reaches or a leg does not quote.
+   */
+  const quoteViaUsdcBridge = useCallback(
+    async (amount: string, from: SwapAsset, chain: NetworkId, slippageBps: number = DEFAULT_SLIPPAGE_BPS): Promise<DexCctpQuote | null> => {
+      const apiKey = openAccessKey();
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!apiKey || testMode || !route || !recipient) return null;
+      const toUsdc = await cpQuoteSwap(apiKey, {
+        amount,
+        sourceAssetCode: from.code,
+        sourceAssetIssuer: from.issuer ?? undefined,
+        destAssetCode: USDC_STELLAR.code,
+        destAssetIssuer: USDC_STELLAR.issuer,
+        slippageBps,
+      });
+      const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: toUsdc.destination.estimated, recipient });
+      if (bridge.domain !== route.domain) return null;
+      const minimum = dexCctpMinimum(toUsdc.destination.estimated, toUsdc.destination.minimum, bridge.amountReceived);
+      return minimum ? { toUsdc, bridge, amount: bridge.amountReceived, minimum } : null;
+    },
+    [openAccessKey, addressOnNetwork, testMode],
+  );
+
+  /**
+   * Both legs under one confirmation. Leg 2 bridges what leg 1 actually credited, re-quoted and
+   * held to the commission rate and the floor the person confirmed; a failure after leg 1 leaves
+   * the USDC in the account, and the screen says so.
+   */
+  const submitViaUsdcBridge = useCallback(
+    async (amount: string, from: SwapAsset, chain: NetworkId, quote: DexCctpQuote, slippageBps: number = DEFAULT_SLIPPAGE_BPS) => {
+      if (!session || testMode) return;
+      const apiKey = openAccessKey();
+      if (!apiKey) return;
+      await exclusive.run('swap', async () => {
+        const epoch = sessionEpochRef.current;
+        const okSig = await requestSignature({
+          title: t('confirmSig.swapTitle'),
+          message: t('xswap.usdcConfirmMsg', { amount: num.decimal(amount), code: from.code, dest: num.decimal(quote.amount), chain: NETWORKS[chain].name }),
+        });
+        if (!okSig) return;
+        setBusy(true);
+        // Set once leg 1 is on the ledger: from then on the money is USDC in this account.
+        let swapped: string | null = null;
+        try {
+          const line = (st: Awaited<ReturnType<typeof getAccountState>>) =>
+            st.balances.find((b) => !b.isNative && b.code === USDC_STELLAR.code && b.issuer === USDC_STELLAR.issuer) ?? null;
+          const before = await getAccountState(network, session.publicKey);
+          if (!line(before)) {
+            guardSession(epoch);
+            await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code: USDC_STELLAR.code, issuer: USDC_STELLAR.issuer });
+          }
+          const { res } = await swapOnStellar(apiKey, epoch, amount, from, USDC_STELLAR, quote.toUsdc, slippageBps);
+          if (!res.submitted) throw new Error(res.reason || (res.resultCodes ? JSON.stringify(res.resultCodes) : t('swap.failed')));
+          swapped = quote.toUsdc.destination.minimum;
+          // Horizon can show the credit a moment after the gateway answers, so it is read again.
+          let usdc: string | null = null;
+          for (let i = 0; i < RELAY_BALANCE_READS && !usdc; i += 1) {
+            if (i) await new Promise((r) => setTimeout(r, RELAY_BALANCE_READ_MS));
+            const after = await getAccountState(network, session.publicKey);
+            usdc = creditedUsdt0(line(before)?.balance ?? null, line(after)?.balance ?? null, quote.toUsdc.destination.estimated);
+          }
+          if (!usdc) throw new Error(t('cctp.failed'));
+          swapped = usdc;
+
+          // Leg 2, priced for what leg 1 credited and held to what the person confirmed.
+          const recipient = addressOnNetwork(chain);
+          if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[chain].name }));
+          const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: usdc, recipient });
+          if (!cctpRequoteHonours(quote.bridge, quote.minimum, bridge)) throw new Error(t('xswap.relayPriceMoved'));
+          const { hash } = await usdcBridgeOut(apiKey, epoch, usdc, chain, bridge, {
+            maxCommission: bridge.feeAmount,
+            maxFee: bridge.maxFee,
+            minReceive: quote.minimum,
+          });
+          report(EVENT.swapSubmitted, {
+            category: 'transaction',
+            props: { from: from.code, to: 'USDC', chain, amount, received: bridge.amountReceived, txHash: hash, crossChain: true, relay: 'usdc' },
+          });
+          setSuccessInfo({
+            kind: 'ok',
+            title: t('xswap.success'),
+            msg: t('xswap.relaySuccessMsg', { chain: NETWORKS[chain].name }),
+            rows: [
+              { label: t('swap.pay'), val: `${num.decimal(amount)} ${from.code}` },
+              { label: t('swap.receiveEst'), val: `${num.decimal(bridge.amountReceived)} USDC` },
+              { label: t('xswap.to'), val: `${recipient.slice(0, 6)}…${recipient.slice(-6)}` },
+            ],
+            hash,
+          });
+          setScreen('success');
+        } catch (e) {
+          reportError(EVENT.swapFailed, e, { from: from.code, to: 'USDC', amount, crossChain: true, relay: 'usdc', stranded: !!swapped });
+          const reason = (e as Error).message;
+          setSuccessInfo({
+            kind: 'err',
+            title: t('swap.failed'),
+            msg: swapped ? t('xswap.usdcStranded', { code: from.code, amount: num.decimal(swapped), reason }) : reason,
+            rows: [],
+          });
+          setScreen('success');
+        } finally {
+          setBusy(false);
+          refreshAfterOperation();
+        }
+      });
+    },
+    [session, testMode, network, openAccessKey, addressOnNetwork, requestSignature, exclusive, guardSession, swapOnStellar, usdcBridgeOut, refreshAfterOperation, t, num],
   );
 
   /* ------------- out of Stellar through the USDT0 relay ------------- */
@@ -7844,6 +8084,10 @@ export function useWalletStore() {
     submitUsdt0,
     quoteViaUsdt0,
     submitViaUsdt0,
+    quoteCctp,
+    submitCctp,
+    quoteViaUsdcBridge,
+    submitViaUsdcBridge,
     networkBalances,
     submitNetworkSend,
     loadChainHoldings,
