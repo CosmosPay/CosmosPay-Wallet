@@ -313,6 +313,7 @@ import { usePreferences, applyLangEarly, applySavedThemeEarly, savedRequireConfi
 import { useSigningGate } from '@/state/useSigningGate';
 import { readPaymentRequest, type Sep7Outcome } from '@/lib/sep7';
 import { buildKind } from '@/lib/platform';
+import { registerAppWorker } from '@/lib/installable';
 import { cachedPublicKey, warmPublicKey } from '@/lib/publicKey';
 import { useWalletConnect, type WcPeer } from '@/state/useWalletConnect';
 import { wcEnabled } from '@/lib/walletConnectClient';
@@ -1108,6 +1109,8 @@ export function useWalletStore() {
   useEffect(() => {
     // SEP-7: become the browser handler for web+stellar: links + pick up an incoming one.
     registerStellarHandler();
+    // The web build: what lets a phone install the wallet (lib/installable.ts).
+    registerAppWorker();
     const incoming = readIncomingSep7();
     if (incoming) pendingSep7.current = incoming;
 

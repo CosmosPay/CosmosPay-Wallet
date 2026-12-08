@@ -535,6 +535,24 @@ each surface applies it.
   `scripts/tauri-desktop.ts`, which adds a `--config` overlay. Plain `tauri dev` skips it
   and gets the brand icon — use the npm scripts.
 
+## The web wallet installs on a phone
+
+Without these files, a phone could only bookmark the web wallet, and the bookmark opened in a
+browser tab (the user's report, 2026-12-08). Keep all four parts:
+
+- `public/manifest.webmanifest`, with relative URLs so one file serves `/` and `/wallet/`.
+- `public/icons/app-192.png`, `app-512.png` (also the maskable one) and `apple-touch-icon.png`.
+  They are opaque PNGs resized from `resources/icon.png`. iOS ignores an SVG home-screen icon.
+- The links in `WalletDocument.astro`.
+- `public/app-sw.js`, registered by `lib/installable.ts` on the web build only. Chrome offers
+  "Install app" only to a page whose worker handles `fetch`.
+
+The worker passes page loads through to the network and caches NOTHING. Never add a cache to it:
+a cached bundle would keep old signing code alive after a deploy. `scripts/build-extension.ts`
+drops the manifest, its link and the worker, because the extension has its own worker.
+`tests/unit/installable.test.ts` pins the files. Ask Chrome itself with CDP
+`Page.getInstallabilityErrors`.
+
 ## Never sign what you have not decoded
 
 The wallet signs envelopes it did not build: the CosmosPay gateway returns one for
