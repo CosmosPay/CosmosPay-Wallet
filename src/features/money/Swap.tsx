@@ -345,7 +345,7 @@ export function Swap({ store }: { store: WalletStore }) {
       const need = relayXlmNeed(fresh.q.bridge.nativeFeeLimit, hasLine || !fresh.q.toUsdt0);
       if (spendableXlm(store.account) - (from.contract === null ? amt : 0) < need) return { label: t('swapw.ctaNeedXlm', { amount: num(need, 2) }), ok: false };
     }
-    return { label: route.kind === 'near' ? t('swapw.ctaNear') : t('swapw.ctaSwap', { venue }), ok: true };
+    return { label: t('swapw.ctaSwap'), ok: true };
   })();
 
   const submit = () => {
