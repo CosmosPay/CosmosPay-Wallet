@@ -3,8 +3,9 @@ import type { WalletStore } from '@/state/store';
 import { ScreenHeader } from '@/ui/ScreenHeader';
 import { PrimaryButton } from '@/ui/Buttons';
 import { Dropdown } from '@/ui/Dropdown';
+import { Sheet } from '@/ui/Sheet';
 import { Spinner } from '@/ui/Spinner';
-import { ChevronDownIcon, ExchangeIcon, GearIcon, ShieldIcon } from '@/ui/Icons';
+import { ChevronDownIcon, CloseIcon, ExchangeIcon, GearIcon, ShieldIcon } from '@/ui/Icons';
 import { Notice } from '@/ui/Notice';
 import { cx } from '@/lib/cx';
 import { isDesktopLayout } from '@/lib/layout';
@@ -154,7 +155,8 @@ export function Swap({ store }: { store: WalletStore }) {
   const [details, setDetails] = useState(false);
   const [inverse, setInverse] = useState(false);
   const [flipped, setFlipped] = useState(false);
-  const [slipOpen, setSlipOpen] = useState(false);
+  // The slippage choice: under its gear on a PC window, a sheet from the bottom on a phone.
+  const [slipOpen, setSlipOpen] = useState<'menu' | 'sheet' | null>(null);
   const slipRef = useRef<HTMLButtonElement>(null);
 
   const amt = parseFloat(amount) || 0;
@@ -425,40 +427,55 @@ export function Swap({ store }: { store: WalletStore }) {
     </button>
   );
 
+  const closeSlip = () => setSlipOpen(null);
+  const slipOptions = (labelledBy: string) => (
+    <div className="swapw-slip-options" role="group" aria-labelledby={labelledBy}>
+      {SLIPPAGES.map((s) => (
+        <button
+          key={s || 'auto'}
+          type="button"
+          aria-pressed={slippage === s}
+          onClick={() => {
+            setSlippage(s);
+            closeSlip();
+          }}
+          className={cx('swapw-slip-opt', slippage === s && 'is-on')}
+        >
+          {s ? `${nf.amount(Number(s) / 100, 2)}%` : t('swapw.slippageAuto')}
+        </button>
+      ))}
+    </div>
+  );
   const slippageMenu = (
     <div className="swapw-slip">
       <button
         ref={slipRef}
         type="button"
-        onClick={() => setSlipOpen((o) => !o)}
-        aria-expanded={slipOpen}
+        onClick={() => setSlipOpen((o) => (o ? null : isDesktopLayout() ? 'menu' : 'sheet'))}
+        aria-expanded={slipOpen !== null}
         aria-label={t('swapw.settings')}
         title={t('swapw.settings')}
         className="swapw-slip-btn"
       >
         <GearIcon />
       </button>
-      <Dropdown open={slipOpen} onClose={() => setSlipOpen(false)} anchorRef={slipRef} label={t('swapw.slippage')} className="swapw-slip-panel">
+      <Dropdown open={slipOpen === 'menu'} onClose={closeSlip} anchorRef={slipRef} label={t('swapw.slippage')} className="swapw-slip-panel">
         <p className="swapw-slip-title" id="swapw-slip-title">
           {t('swapw.slippage')}
         </p>
-        <div className="swapw-slip-options" role="group" aria-labelledby="swapw-slip-title">
-          {SLIPPAGES.map((s) => (
-            <button
-              key={s || 'auto'}
-              type="button"
-              aria-pressed={slippage === s}
-              onClick={() => {
-                setSlippage(s);
-                setSlipOpen(false);
-              }}
-              className={cx('swapw-slip-opt', slippage === s && 'is-on')}
-            >
-              {s ? `${nf.amount(Number(s) / 100, 2)}%` : t('swapw.slippageAuto')}
-            </button>
-          ))}
-        </div>
+        {slipOptions('swapw-slip-title')}
       </Dropdown>
+      <Sheet open={slipOpen === 'sheet'} onClose={closeSlip} labelledBy="swapw-slip-sheet-title">
+        <div className="sheet-head">
+          <h2 id="swapw-slip-sheet-title" className="sheet-title">
+            {t('swapw.slippage')}
+          </h2>
+          <button type="button" className="sheet-close ink" aria-label={t('a11y.close')} onClick={closeSlip}>
+            <CloseIcon />
+          </button>
+        </div>
+        {slipOptions('swapw-slip-sheet-title')}
+      </Sheet>
     </div>
   );
 
@@ -468,7 +485,7 @@ export function Swap({ store }: { store: WalletStore }) {
       aria-label={t('swap.title')}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!store.busy && picker === null && !slipOpen) void submit();
+        if (!store.busy && picker === null && slipOpen === null) void submit();
       }}
     >
       <div className="swapw-heading">
