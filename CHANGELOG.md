@@ -2,6 +2,11 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.27.1] - 2026-12-08
+
+### Miscellaneous
+- Bump astro (024cac6)
+
 ## [1.27.0] - 2026-12-08
 
 ### Features
