@@ -121,6 +121,28 @@
   animation: splashIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* A tab panel's slide (src/ui/TabSlides.tsx): the new tab comes in from the side its tab sits on
+   and the old one leaves by the other, a gutter apart. --tab-dir is 1 for a tab further along and
+   -1 for one back. Both keep moving under reduced motion (the user's call, 2026-12-08), so the
+   block at the end does not re-declare them. */
+@keyframes tabSlideIn {
+  from {
+    transform: translateX(calc(var(--tab-dir, 1) * (100% + var(--gutter, 22px))));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes tabSlideOut {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(calc(var(--tab-dir, 1) * -1 * (100% + var(--gutter, 22px))));
+  }
+}
+
 /* ---------------------- staggered list entrances ----------------------
    A row's position used to arrive as an inline animation-delay. It is a
    fixed ladder instead: the caller clamps its index to the last step, so a

@@ -6,7 +6,7 @@
 .home-notif-close svg { width: 18px; height: 18px; }
 .home-notif-tabs { gap: 8px; margin-bottom: 16px; border-bottom: 0; }
 .home-notif-tabs .tabs-tab { font-size: 12px; font-weight: 400; min-height: 44px; padding: 10px 8px; border-radius: 6px; }
-.home-notif-tabs .tabs-tab::after { bottom: 0; background: var(--brand); height: 2px; }
+.home-notif-tabs .tabs-ink { bottom: 0; }
 .home-notif-list { display: flex; flex-direction: column; max-height: min(58dvh, 440px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: 2px; }
 .home-notif-date {
   margin: 20px 4px 4px;

@@ -2,6 +2,7 @@
    src/ui/Tabs.tsx — tabs on a line; the chosen one on the brand blue.
    ===================================================================== */
 .tabs {
+  position: relative;
   display: flex;
   border-bottom: 1px solid var(--line);
 }
@@ -29,25 +30,39 @@
   color: var(--text);
 }
 
-/* the stretch of line under the chosen tab */
-.tabs-tab::after {
-  content: '';
+/* The stretch of line under the chosen tab, one for the row: it slides from tab to tab, its place
+   and width measured by Tabs.tsx. Hidden until placed, so the first paint has nothing to slide. */
+.tabs-ink {
+  display: none;
   position: absolute;
   left: 0;
-  right: 0;
   bottom: -1px;
+  width: var(--tab-ink-w, 0px);
   height: 2px;
   background: var(--brand);
-  transform: scaleX(0);
-  transition: transform var(--dur-base) var(--ease-out);
+  transform: translateX(var(--tab-ink-x, 0px));
+  transition:
+    transform var(--dur-base) var(--ease-in-out),
+    width var(--dur-base) var(--ease-in-out);
+  pointer-events: none;
 }
 
-.tabs-tab.is-on::after {
-  transform: scaleX(1);
+.tabs.has-ink .tabs-ink {
+  display: block;
 }
 
 .tabs-tab:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
   border-radius: 8px;
+}
+
+/* The stretch still slides under reduced motion (the user's call, 2026-12-08), in step with the
+   panel's slide (tab-slides.css): the global block lets only what moves nothing transition. */
+@media (prefers-reduced-motion: reduce) {
+  .tabs-ink {
+    transition:
+      transform var(--dur-base) var(--ease-in-out),
+      width var(--dur-base) var(--ease-in-out) !important;
+  }
 }
