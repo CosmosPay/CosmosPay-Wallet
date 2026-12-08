@@ -92,11 +92,20 @@
   width: 20px;
   height: 20px;
   transform: rotate(90deg);
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-base) var(--ease-in-out);
 }
 
 .swapw-flip.is-turned svg {
   transform: rotate(270deg);
+}
+
+/* The arrows turn in place, in answer to the tap, even with the system's reduced motion (the
+   user's call, 2026-12-08: still, they did not say the two sides swapped). animations.css keeps
+   only properties that move nothing under that query, so the turn is named back in here. */
+@media (prefers-reduced-motion: reduce) {
+  .swapw-flip svg {
+    transition: transform var(--dur-base) var(--ease-in-out) !important;
+  }
 }
 
 .swapw-flip:disabled {

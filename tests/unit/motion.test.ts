@@ -111,3 +111,10 @@ test('no stylesheet switches transitions or animations off wholesale under reduc
   }
   assert.deepEqual(found, []);
 });
+
+test('the swap\'s flip arrows still turn under reduced motion (the user\'s call, 2026-12-08)', () => {
+  const { blocks } = reducedBlocks(read(join(STYLES, 'features', 'money', 'swap.css')));
+  const flip = blocks.flatMap(rules).find((r) => r.selector === '.swapw-flip svg');
+  assert.ok(flip, 'swap.css names the flip\'s turn under reduced motion');
+  assert.match(flip.decls, /transition\s*:\s*transform\s+var\(--dur-base\)[^;]*!important/);
+});
