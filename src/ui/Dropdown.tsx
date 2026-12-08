@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject, type TransitionEvent } from 'react';
 import { cx } from '@/lib/cx';
+import { transitions } from '@/lib/motion';
 import '@/styles/ui/dropdown.css';
 
 type Phase = 'closed' | 'mounting' | 'open' | 'closing';
@@ -44,7 +45,7 @@ export function Dropdown({
     setPhase((p) => {
       if (p === 'closed' || p === 'closing') return p;
       const el = panel.current;
-      return !el || parseFloat(getComputedStyle(el).transitionDuration) === 0 ? 'closed' : 'closing';
+      return !el || !transitions(el, 'opacity') ? 'closed' : 'closing';
     });
   }, [open]);
 

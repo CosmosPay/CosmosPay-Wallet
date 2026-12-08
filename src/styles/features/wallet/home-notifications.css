@@ -62,6 +62,3 @@
   .home-notif-tabs .tabs-tab:hover { color: var(--text); }
   .home-notif-close:hover, .home-notif-footer:hover { color: var(--text); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .dropdown.home-menu-panel.home-notif-panel, .home-notif-body *, .home-notif-close { transition: none; }
-}

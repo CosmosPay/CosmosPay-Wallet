@@ -244,7 +244,6 @@
   background: var(--primary-pressed-bg);
 }
 
-
 @media (hover: hover) and (pointer: fine) {
   :is(.swapw-max, .swapw-flip, .swapw-slip-btn, .swapw-slip-opt:not(.is-on)):hover:not(:disabled) {
     background: var(--interaction-hover-bg);
@@ -264,13 +263,6 @@
   }
   .swapw-quick-amounts {
     margin-left: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .swapw *, .swapw-slip-panel * {
-    transition: none;
-    animation: none;
   }
 }
 

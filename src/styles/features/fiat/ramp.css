@@ -63,9 +63,3 @@
   text-align: center;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ramp * {
-    transition: none;
-    animation: none;
-  }
-}

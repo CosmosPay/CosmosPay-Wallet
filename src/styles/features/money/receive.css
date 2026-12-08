@@ -197,6 +197,3 @@
 @media (hover: hover) and (pointer: fine) {
   .receive .sheet-close:hover:not(:disabled) { color: var(--text); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .receive .sheet-panel, .receive .sheet.is-open .sheet-panel { transition-duration: 0s; }
-}

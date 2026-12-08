@@ -328,12 +328,6 @@
     font-size: 12px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .swapw-panels *, .swapw-quote *, .swapw-token * {
-    transition: none;
-    animation: none;
-  }
-}
 
 .swapw-mark {
   position: relative;

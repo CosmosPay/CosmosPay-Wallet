@@ -92,9 +92,3 @@
   gap: 10px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .wc-body * {
-    transition: none;
-    animation: none;
-  }
-}
