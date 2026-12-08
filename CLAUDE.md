@@ -983,7 +983,24 @@ Eight rules:
 - **The two challenges are one contract across two repositories.** `finishMessage` and
   `backupMessage` are pinned to the same literals in `tests/unit/signIn.test.ts` and in the
   community server's own test; change one side and both tests must change, or no sign-in can
-  finish. `recoverySetupMessage` is the third, for the sponsored setup.
+  finish. `recoverySetupMessage` is the third, for the sponsored setup, and
+  `walletAddressesMessage` (`tests/unit/walletAddresses.test.ts`) the fourth, below.
+
+**The wallet registers its address on every chain the server counts** (the product owner's
+call, 2026-12-08: the wallet's on-chain activity is counted server-side, since a
+non-custodial wallet's payments never pass through the server). `src/lib/walletAddresses.ts`
+sends `PUT {walletApiBase}/addresses` beside the backup PUT, built the same way: the shared
+public key, no session, the signatures are the credential. The account's key and EACH
+address's key sign the same challenge — Stellar and Solana ed25519 over the raw bytes, Monad
+and Arc (the one EVM account, EIP-55) EIP-191 `personal_sign` — over the SHA-256 of the sorted
+`{chain}:{address}` list. In the background after an unlock and never through the signing
+gate (internal ownership proofs, like the backup), for a wallet the server has an account for
+and that is not re-keyed, and only when the list changed since the server last accepted it
+(`cosmos.walletAddresses` keeps the hash per server and account, so an unchanged list opens no
+key). A failure records nothing and a later unlock tries again; an older server's 404/501 is
+"not available yet" and says nothing. It does not read the diagnostics switch — the product
+owner chose the two separately, and the addresses are public ones of an account the server
+already holds — so `STORE_LISTING.md` discloses it on its own line.
 - **A finished sign-in lives in memory.** Its session token can create an account; the store
   keeps it in `signInDraft` for as long as the screen that uses it and exposes a summary to
   components, never the token or the box.
@@ -1796,17 +1813,26 @@ cancelled signature, a Horizon submit refused on the device).
 
 Four rules, and none of them is style:
 
-- **It is OFF until the user opts in.** `STORE_LISTING.md` discloses it as optional and
-  off by default, so a default of on would make a published statement false. **Both
-  onboarding paths have to ask**, and that is the part that was wrong once: the seed path
-  asks on `profile-setup`, and the social path of the time — which skipped that screen,
-  because the provider supplied the name and the email — asked nowhere, so its wallets were
-  created with `metricsOptIn` absent and the user never given the choice. The sign-in path
-  skips that screen for the same reason, so it asks where it collects the password: a
-  second step on `PasswordSetup` for a new wallet, and on `SignInPassword` for a restore
-  (shared `OptionalConsents`) — never on a separate screen, which would have to carry the
-  typed password across a navigation. `finishOnboarding` and `completeSignIn` write the
-  answer; Settings → Privacy flips it afterwards.
+- **It is ON by default for a new wallet, and it can always be turned off** (the product
+  owner's call, 2026-12-08: the wallet needs its metrics). `STORE_LISTING.md` discloses
+  exactly that — on by default, can be turned off in Settings → Privacy, what is sent — and
+  the two change together. The default is a CHECKED BOX on screen, never a silent switch:
+  `OptionalConsents` starts checked on a new device (`telemetryConsentDefault` in
+  `lib/telemetry.ts`), its label says it can be turned off in Settings, and the onboarding
+  writes whatever the box says. **An install that never answered stays OFF** (no
+  `cosmos.telemetry` value reads as off): it was set up when the published default was off,
+  and switching it on without showing the box would make that statement false. A stored
+  'off' is never turned on by anything but the person, and adding a wallet starts the box at
+  the device's own answer, so an untouched box changes nothing. **Both onboarding paths have
+  to show the box**, and that is the part that was wrong once: the seed path asks on
+  `profile-setup`, and the social path of the time — which skipped that screen, because the
+  provider supplied the name and the email — asked nowhere, so its wallets were created with
+  `metricsOptIn` absent and the user never given the choice. The sign-in path skips that
+  screen for the same reason, so it asks where it collects the password: a second step on
+  `PasswordSetup` for a new wallet, and on `SignInPassword` for a restore (shared
+  `OptionalConsents`) — never on a separate screen, which would have to carry the typed
+  password across a navigation. `finishOnboarding` and `completeSignIn` write the answer;
+  Settings → Privacy flips it afterwards.
 - **The transport is decided by whether the wallet has an account.** With a Cosmos Pay
   key it posts to the gateway with it and the events land in that account's own
   dashboard; without one it posts with the SHARED public key, which the gateway's

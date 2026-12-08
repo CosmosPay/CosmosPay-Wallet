@@ -532,14 +532,17 @@ export const T: Record<string, Record<Lang, string>> = {
      sent them. On a wallet with a CosmosPay account they are now attributable BY DESIGN —
      that is the point of the attestation — so the word had to go rather than the feature
      be left undisclosed. A wallet with no account still reports anonymously and is still
-     stripped of anything naming it (ACCOUNT_PROPS), which is why the second sentence is
-     conditional rather than flat. */
+     stripped of anything naming it (ACCOUNT_PROPS), which is why the last sentence is
+     conditional rather than flat.
+     Since diagnostics default ON for a new wallet (2026-12-08) the box starts checked, so the
+     label describes the choice instead of saying "I agree", and it says where to turn it
+     off: a checked box that never said it could be unticked later would not be a choice. */
   'setup.metricsOptIn': {
-    es: 'Acepto compartir métricas de uso para mejorar el producto. Con una cuenta de Cosmos Pay, los reportes se firman con tu wallet para verificar que son tuyos (opcional).',
-    en: 'I agree to share usage metrics to improve the product. With a Cosmos Pay account, reports are signed by your wallet so we can verify they are yours (optional).',
-    pt: 'Aceito partilhar métricas de uso para melhorar o produto. Com uma conta Cosmos Pay, os relatórios são assinados pela tua wallet para verificar que são teus (opcional).',
-    de: 'Ich stimme zu, Nutzungsdaten zur Produktverbesserung zu teilen. Mit einem Cosmos-Pay-Konto werden Berichte von deiner Wallet signiert, damit wir bestätigen können, dass sie von dir stammen (optional).',
-    fr: 'J’accepte de partager des statistiques d’usage pour améliorer le produit. Avec un compte Cosmos Pay, les rapports sont signés par votre portefeuille afin de vérifier qu’ils sont les vôtres (facultatif).',
+    es: 'Compartir métricas de uso para ayudar a mejorar Cosmos Pay. Puedes desactivarlo cuando quieras en Ajustes. Con una cuenta de Cosmos Pay, los reportes se firman con tu wallet para verificar que son tuyos.',
+    en: 'Share usage metrics to help improve Cosmos Pay. You can turn this off any time in Settings. With a Cosmos Pay account, reports are signed by your wallet so we can verify they are yours.',
+    pt: 'Partilhar métricas de uso para ajudar a melhorar a Cosmos Pay. Podes desativar isto quando quiseres em Definições. Com uma conta Cosmos Pay, os relatórios são assinados pela tua wallet para verificar que são teus.',
+    de: 'Nutzungsdaten teilen, um Cosmos Pay zu verbessern. Du kannst das jederzeit in den Einstellungen ausschalten. Mit einem Cosmos-Pay-Konto werden Berichte von deiner Wallet signiert, damit wir bestätigen können, dass sie von dir stammen.',
+    fr: 'Partager des statistiques d’usage pour aider à améliorer Cosmos Pay. Tu peux le désactiver à tout moment dans les Réglages. Avec un compte Cosmos Pay, les rapports sont signés par ton portefeuille afin de vérifier qu’ils sont les tiens.',
   },
   'setup.promoOptIn': {
     es: 'Quiero recibir novedades, promociones y ofertas (opcional).',

@@ -261,11 +261,12 @@ export async function backupMessage(stellarAddress: string, box: string, signedA
 }
 
 /**
- * Sign a challenge's UTF-8 bytes. Only for the two fixed-format challenges above, each
- * starting with a line no transaction can — never for bytes a caller supplies (that is
+ * Sign a challenge's UTF-8 bytes. Only for the fixed-format challenges this wallet builds
+ * itself — the two above and the addresses one (`lib/walletAddresses.ts`), each starting
+ * with a line no transaction can — never for bytes a caller supplies (that is
  * `lib/signMessage.ts`, which signs a digest for exactly that reason).
  */
-function signChallenge(secret: string, message: string): string {
+export function signChallenge(secret: string, message: string): string {
   return Buffer.from(Keypair.fromSecret(secret).sign(Buffer.from(message, 'utf8'))).toString('base64');
 }
 

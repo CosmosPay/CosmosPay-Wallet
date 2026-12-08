@@ -10219,6 +10219,42 @@
         ]
       }
     },
+    "/v1/wallet/addresses": {
+      "put": {
+        "description": "PLACEHOLDER until the community server publishes this route (its own PR adds it; `npm run openapi:sync` then replaces this entry with the server's). Registers the address the account's wallet derives on every chain the service counts. No session: the signatures are the credential. The account's key and EACH listed address's key sign the same bytes:\n\n```\nCosmos Pay Wallet addresses\naccount: {address}\naddresses: {sha256 hex of the sorted \"{chain}:{address}\" lines, joined by newlines}\nat: {signedAt}\n```\n\nOn Solana, Monad and Arc a `chain: {chain}` line follows the first one; in a wallet app (`X-Cosmos-App`) an `app: {appId}` line comes right after the first one. Each chain signs as for sign-in.\n\nRequires the `payments:write` scope. The shared public key may call it.",
+        "operationId": "WalletBackupController_registerAddresses_v1",
+        "parameters": [
+          {
+            "name": "X-Cosmos-App",
+            "in": "header",
+            "description": "A wallet app’s id, sent from the app’s own pages: the sign-in then runs in that app, with its own accounts and backups, and only from one of its `allowedOrigins` (the browser’s `Origin`). Omit it for the Cosmos Pay Wallet.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Register the address the account's wallet holds on every chain",
+        "tags": [
+          "wallet-auth"
+        ]
+      }
+    },
     "/v1/wallet/recovery/setup": {
       "post": {
         "description": "Send the session token as `X-Wallet-Session: {sessionToken}`. The gateway strips `Authorization`. The signature covers exactly:\n\n```\nCosmos Pay Wallet recovery setup\naccount: {stellarAddress}\nsigners: {signerA},{signerB}\nat: {signedAt}\n```\n\nThe envelope comes back signed by the sponsor only. Once per account: refused when the account already has a signer besides its master key, and for a session from a wallet app.\n\nRequires the `payments:write` scope. The shared public key may call it.",

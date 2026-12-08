@@ -214,6 +214,7 @@ import {
   SignInFinishShape,
   SignInPollShape,
   SignInProvidersShape,
+  WalletAddressesUpdatedShape,
 } from '@/lib/signInShapes';
 import {
   RecoveryAccountListShape,
@@ -596,6 +597,27 @@ export async function putBackup(
   accessKey: string | null = null,
 ): Promise<{ status: 'updated' }> {
   return postJson(`${walletApiBase()}/backup`, body, signInHeaders(accessKey), true, BackupUpdatedShape, 'PUT');
+}
+
+/** What `PUT {walletApiBase}/addresses` takes. See `lib/walletAddresses.ts`. */
+export interface WalletAddressesBody {
+  /** The sign-in address. */
+  account: string;
+  /** The sign-in chain, omitted on Stellar (as the backup call does). */
+  chain?: string;
+  signedAt: string;
+  /** The account's key over the addresses challenge. */
+  signature: string;
+  /** Each address with ITS key's signature over the same challenge. */
+  addresses: { chain: string; address: string; signature: string }[];
+}
+
+/**
+ * `PUT {walletApiBase}/addresses` — the wallet's address on every chain the server counts.
+ * Same gateway, headers and realm as `putBackup`: the signatures are the credential.
+ */
+export async function putWalletAddresses(body: WalletAddressesBody, accessKey: string | null = null): Promise<unknown> {
+  return postJson(`${walletApiBase()}/addresses`, body, signInHeaders(accessKey), true, WalletAddressesUpdatedShape, 'PUT');
 }
 
 /* ------------------- account recovery (SEP-10 + SEP-30) ------------------ */

@@ -36,18 +36,23 @@
  * are stripped there. Memo text is never sent on either path — a memo is a message
  * to a third party, and often an exchange's deposit reference.
  *
- * ## It is OFF until the user says otherwise
+ * ## On by default for a new wallet, and it can always be turned off
  *
- * Opt-IN, not opt-out, and that is not this module's call to make: onboarding already
- * asks for it (`setup.metricsOptIn`, unchecked by default) and STORE_LISTING.md
- * discloses usage metrics as "optional, off by default" to the Chrome Web Store. A
- * default of on would make both of those statements false, in a wallet whose users
- * read them precisely because it is non-custodial.
+ * The product owner's call (2026-12-08): the wallet needs its metrics, so a NEW wallet
+ * starts with diagnostics on. It is still the person's answer, never an assumption:
+ * onboarding shows the box (`setup.metricsOptIn`) already checked, says it can be turned
+ * off in Settings, and `finishOnboarding` writes whatever it says when the wallet is
+ * created. STORE_LISTING.md discloses exactly that — on by default, can be turned off —
+ * and the two must change together.
  *
- * So `finishOnboarding` writes the answer to that checkbox here, `settings.diagnostics`
- * flips it afterwards, and every entry point below reads {@link OPT_OUT_KEY} first.
- * Turning it off drops what is already queued rather than keeping it for later — an
- * opt-out that still sends the last few minutes is not one.
+ * An install that never answered stays OFF ({@link telemetryConsentDefault}): it was set
+ * up when the published default was off, and switching it on without showing the box
+ * again would make the statement it was installed under false. A stored 'off' is never
+ * turned back on by anything but the person.
+ *
+ * `settings.diagnostics` flips it afterwards, and every entry point below reads
+ * {@link OPT_OUT_KEY} first. Turning it off drops what is already queued rather than
+ * keeping it for later — an opt-out that still sends the last few minutes is not one.
  */
 import { cachedPublicKey, isPublicKey } from '@/lib/publicKey';
 import { APP_VERSION } from '@/constants/app';
@@ -211,18 +216,45 @@ export function hasFreshOwnership(): boolean {
 }
 
 /**
- * Diagnostics are off until the user turns them on.
+ * Whether this device reports: only once an answer of 'on' is stored. A new wallet stores
+ * one at creation (its box starts checked, {@link telemetryConsentDefault}); an install
+ * that never answered has none.
  *
  * The absent value means OFF, which is also what a browser that refuses storage
  * yields: reporting when the preference cannot be read would be reporting against a
  * choice we cannot see.
  */
 export function telemetryEnabled(): boolean {
+  return storedTelemetryAnswer() === 'on';
+}
+
+/** The answer this device gave, or null when it never answered (or storage is unreadable). */
+function storedTelemetryAnswer(): 'on' | 'off' | null {
   try {
-    return localStorage.getItem(OPT_OUT_KEY) === 'on';
+    const v = localStorage.getItem(OPT_OUT_KEY);
+    return v === 'on' || v === 'off' ? v : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * Where onboarding's diagnostics box starts: checked for a new wallet on a new device, and
+ * otherwise whatever this device already answered.
+ *
+ * - **An answer is kept.** 'on' starts checked and 'off' unchecked — on a device that is
+ *   adding a wallet, or one whose wallets were all removed. Nothing here turns an 'off' on;
+ *   only the person ticking the box does.
+ * - **A device with wallets and no answer starts unchecked**, because that is what it has:
+ *   an install from before diagnostics defaulted on (or a sign-in path that never asked),
+ *   whose reporting is off today. Adding a wallet there must not switch the device on
+ *   behind a box the person may not look at — the new default is for new wallets, and it
+ *   reaches existing installs only when someone ticks it, here or in Settings.
+ * - **A device with no wallets and no answer is a new install**: the box starts checked.
+ */
+export function telemetryConsentDefault(deviceHasWallets: boolean): boolean {
+  const stored = storedTelemetryAnswer();
+  return stored === null ? !deviceHasWallets : stored === 'on';
 }
 
 /** Turn reporting on or off. Turning it off drops what is queued, immediately. */

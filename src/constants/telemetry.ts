@@ -29,7 +29,13 @@ export const MAX_QUEUED = 300;
 export const QUEUE_KEY = 'cosmos.telemetry.queue';
 export const DEVICE_KEY = 'cosmos.telemetry.device';
 /**
- * The consent flag: `'on'`, or absent for off.
+ * The consent flag: `'on'` or `'off'`, the answer this device gave; absent when it never
+ * answered, which reads as OFF.
+ *
+ * Diagnostics are on by default for NEW wallets only (the product owner's call, 2026-12-08):
+ * onboarding's box starts checked and `finishOnboarding` writes the answer here. An install
+ * that predates that and never answered has no value, and stays off — see
+ * `telemetryConsentDefault` in `lib/telemetry.ts` for why it is not switched on.
  *
  * In localStorage rather than the platform store because it is read SYNCHRONOUSLY,
  * before the first report, by code that cannot await — the same reason the theme and
@@ -149,6 +155,9 @@ export const EVENT = {
   signInFailed: 'auth.sign_in_failed',
   backupRestored: 'wallet.backup_restored',
   backupUpdateFailed: 'wallet.backup_update_failed',
+  // Registering the wallet's chain addresses (`lib/walletAddresses.ts`). Never a 404/501:
+  // an older server without the route is "not available yet", not a failure.
+  addressesFailed: 'wallet.addresses_failed',
   // money
   paymentSent: 'payment.sent',
   paymentFailed: 'payment.failed',

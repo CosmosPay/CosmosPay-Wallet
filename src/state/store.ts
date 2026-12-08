@@ -32,6 +32,8 @@ const networksPhraseOf = (
 ): string => v.mnemonic ?? lib.networksPhraseFromSecret(v.secret);
 // Signing on Solana / Monad: loaded on the first swap paid from there, not at startup.
 const chainKeysLib = () => import('@/lib/chainKeys');
+// Registering the wallet's chain addresses: loaded after an unlock, in the background.
+const walletAddressesLib = () => import('@/lib/walletAddresses');
 const chainSwapLib = () => import('@/lib/chainSwap');
 // Balances on every other network: public APIs, read after unlock.
 const networkBalancesLib = () => import('@/lib/networkBalances');
@@ -331,6 +333,7 @@ import {
   report,
   reportError,
   setTelemetryEnabled,
+  telemetryConsentDefault,
   telemetryEnabled,
   telemetryInstallId,
 } from '@/lib/telemetry';
@@ -946,8 +949,12 @@ export function useWalletStore() {
   const [draftBirthdate, setDraftBirthdate] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
   const [draftGender, setDraftGender] = useState<Gender | ''>('');
-  // Optional consents asked at signup (both default OFF).
-  const [draftMetricsOptIn, setDraftMetricsOptIn] = useState(false);
+  // Optional consents asked at signup. Promotional email starts OFF. Diagnostics start ON
+  // for a new wallet on a new device and otherwise at the device's own answer
+  // (`telemetryConsentDefault`): `null` is "not touched yet", so the box shows that default
+  // until the person taps it, and every path that writes the answer reads the same value.
+  const [metricsDraft, setDraftMetricsOptIn] = useState<boolean | null>(null);
+  const draftMetricsOptIn = metricsDraft ?? telemetryConsentDefault(wallets.length > 0);
   const [draftPromoOptIn, setDraftPromoOptIn] = useState(false);
 
   // verify-phrase state
@@ -1795,11 +1802,13 @@ export function useWalletStore() {
           ],
         });
         // The signup consent is what decides whether this wallet reports anything at
-        // all — `setup.metricsOptIn`, unchecked by default. Applied BEFORE the first
-        // report below, so the event that announces the wallet is itself covered by
-        // the answer the user just gave. The sign-in branch above does the same with
-        // the same drafts; both paths ask, neither assumes. See lib/telemetry.ts.
-        setTelemetryEnabled(!!draftMetricsOptIn);
+        // all — `setup.metricsOptIn`, checked by default on a new device and at the
+        // device's own answer when adding a wallet (`telemetryConsentDefault`), so an
+        // untouched box never turns an 'off' on. Applied BEFORE the first report below,
+        // so the event that announces the wallet is itself covered by the answer the user
+        // just gave. The sign-in branch above does the same with the same drafts; both
+        // paths show the box, neither writes an answer nobody saw. See lib/telemetry.ts.
+        setTelemetryEnabled(draftMetricsOptIn);
         // That a wallet now exists, and nothing about it: no address, no name, no email.
         // `added` separates a second wallet from a first run — the two have very
         // different completion rates and only one of them is onboarding.
@@ -2198,6 +2207,9 @@ export function useWalletStore() {
     setDraftName('');
     setDraftBirthdate('');
     setDraftEmail('');
+    // Back to "not touched": the box starts at this device's current answer, not at one
+    // tapped during an earlier onboarding — Settings may have changed it since.
+    setDraftMetricsOptIn(null);
     setScreen('welcome');
   }, []);
 
@@ -2878,6 +2890,75 @@ export function useWalletStore() {
       }
     })();
   }, [metaEntry, rawSession, guardSession]);
+
+  /**
+   * Tell the community server this wallet's address on every chain it counts (Stellar,
+   * Solana, Monad, Arc), so the public on-chain activity of Cosmos Pay wallets can be
+   * aggregated there (`lib/walletAddresses.ts`, the product owner's call, 2026-12-08).
+   *
+   * In the background after an unlock, never awaited by anything on screen and never a
+   * prompt: like the backup PUT, these are ownership proofs over a fixed challenge, signed
+   * with keys opened from the vault with the session's key — no signing gate, nothing that
+   * can move value. Only when the list changed since the server last accepted it for this
+   * account; the lib checks that before the vault is opened at all.
+   *
+   * Four gates before anything is derived:
+   *  - **An account on the server.** The addresses hang off the account a sign-in made
+   *    (`cosmosPayEnabled`, or a cloud backup); a wallet the server never heard of has
+   *    nothing to attach them to.
+   *  - **Not re-keyed.** A SEP-30 recovered account is signed for by a key that is not its
+   *    own address, which the challenge cannot prove; the lib refuses a key that is not the
+   *    account's for the same reason (a wallet recovered before re-keys were recorded).
+   *  - **Addresses derived at the current version** (`ensureChainAddresses`), so a wallet
+   *    does not register an old set a moment before the new one.
+   *  - **Once per session per list.** A failure is retried on a later unlock, not on every
+   *    re-render that hands this effect a new `metaEntry`.
+   */
+  const addressesTriedRef = useRef<{ session: Session | null; tried: Set<string> }>({ session: null, tried: new Set() });
+  useEffect(() => {
+    const entry = metaEntry;
+    const live = rawSession;
+    if (!entry || !live || live.walletId !== entry.id) return;
+    if (!entry.cosmosPayEnabled && !entry.cloudBackup) return;
+    if (entry.rekey || entry.networkAddresses?.v !== NETWORK_ADDRESSES_VERSION) return;
+    const byKind = entry.networkAddresses.byKind;
+    if (addressesTriedRef.current.session !== live) addressesTriedRef.current = { session: live, tried: new Set() };
+    const tried = addressesTriedRef.current.tried;
+    const attempt = `${entry.id} ${entry.publicKey} ${byKind.svm ?? ''} ${byKind.evm ?? ''}`;
+    if (tried.has(attempt)) return;
+    tried.add(attempt);
+    const epoch = sessionEpochRef.current;
+    const env = networkEnv(network);
+    void (async () => {
+      const lib = await walletAddressesLib();
+      const { outcome, error } = await lib.registerWalletAddresses({
+        account: entry.publicKey,
+        addresses: lib.walletChainAddresses(entry.publicKey, byKind),
+        accessKey: () => warmPublicKey(env),
+        keys: async () => {
+          guardSession(epoch);
+          const vaulted = await openVault(entry.id, live.vaultKey);
+          const phrase = networksPhraseOf(vaulted, await chainLib());
+          const { chainSecret } = await chainKeysLib();
+          const keys: { stellar: string; solana?: Uint8Array; evm?: Uint8Array } = { stellar: vaulted.secret };
+          try {
+            // Each checked against the address the wallet shows (`chainSecret`), so the
+            // proof is for the address being registered and no other.
+            if (byKind.svm) keys.solana = await chainSecret(phrase, 'solana', byKind.svm);
+            if (byKind.evm) keys.evm = await chainSecret(phrase, 'monad', byKind.evm);
+            guardSession(epoch);
+            return keys;
+          } catch (e) {
+            keys.solana?.fill(0);
+            keys.evm?.fill(0);
+            throw e;
+          }
+        },
+      });
+      // A lock mid-way is not a failure worth a report; either way a later unlock retries.
+      if (outcome === 'failed' && epoch === sessionEpochRef.current) reportError(EVENT.addressesFailed, error);
+    })().catch(() => {});
+  }, [metaEntry, rawSession, network, guardSession]);
 
   /** Dismiss the code prompt (user changes their mind). */
   const cancelLink = useCallback(() => setCosmosLink(null), []);
@@ -4614,11 +4695,12 @@ export function useWalletStore() {
   /**
    * Vouch for the reports this wallet sends, in the background, with no prompt.
    *
-   * The consent is the diagnostics opt-in itself — the user agreed to send reports about
-   * this wallet, and this is what makes such a report checkable rather than merely
-   * claimed. So there is deliberately no signing gate here: `requestSignature` exists to
-   * confirm something that MOVES VALUE, and asking for a password every twelve hours to
-   * label a crash report would train people to approve prompts they did not read.
+   * The consent is the diagnostics setting itself — the user left it on (or turned it on)
+   * to send reports about this wallet, and this is what makes such a report checkable
+   * rather than merely claimed. So there is deliberately no signing gate here:
+   * `requestSignature` exists to confirm something that MOVES VALUE, and asking for a
+   * password every twelve hours to label a crash report would train people to approve
+   * prompts they did not read.
    *
    * What it signs can never move value, and that is structural rather than promised: it
    * is a domain-separated digest, not a transaction, so no envelope exists for anyone to

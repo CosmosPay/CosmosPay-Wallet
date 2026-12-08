@@ -1,13 +1,13 @@
 /**
  * Response contracts for the wallet's own sign-in (`/v1/wallet/auth/*` and
- * `PUT /v1/wallet/backup` on the community server). See `lib/apiShape.ts` for why every response has one.
+ * `PUT /v1/wallet/backup` and `PUT /v1/wallet/addresses` on the community server). See `lib/apiShape.ts` for why every response has one.
  *
  * What is asserted is what the wallet acts on: the `state` it polls and puts back in a URL,
  * the `sessionToken` it presents, the backup `box` it decrypts and the address it checks the
  * result against, and the keys it stores. `status` is always the discriminant, because every
  * branch in `lib/signIn.ts` and the store is taken on it.
  */
-import { account, arrayOf, bool, id, nullable, num, object, optional, str, variant } from '@/lib/apiShape';
+import { account, arrayOf, bool, id, nullable, num, object, optional, str, unchecked, variant, type Check } from '@/lib/apiShape';
 
 export const SignInProvidersShape = object({
   providers: arrayOf(str),
@@ -85,3 +85,10 @@ export const SignInFinishShape = variant('status', {
 });
 
 export const BackupUpdatedShape = object({ status: str });
+
+/**
+ * `PUT /v1/wallet/addresses` (`lib/walletAddresses.ts`). The wallet acts on nothing in the
+ * answer — a 2xx is the whole result — so there is no field to assert, and a guessed one
+ * would only turn a newer server's reply into a failure.
+ */
+export const WalletAddressesUpdatedShape: Check<unknown> = unchecked;
