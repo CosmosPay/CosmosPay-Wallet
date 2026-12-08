@@ -2020,12 +2020,16 @@ export const T: Record<string, Record<Lang, string>> = {
   // are involved. They are not, and the description is where that is said.
   'settings.privacy': { es: 'Privacidad', en: 'Privacy', pt: 'Privacidade', de: 'Privatsphäre', fr: 'Confidentialité' },
   'settings.diagnostics': { es: 'Enviar diagnósticos', en: 'Send diagnostics', pt: 'Enviar diagnósticos', de: 'Diagnosedaten senden', fr: 'Envoyer des diagnostics' },
+  /* Says the switch also covers the registration of the wallet's chain addresses
+     (`lib/walletAddresses.ts`), which runs only while diagnostics are on (2026-12-08). Only for
+     a wallet with a Cosmos Pay account, hence conditional; "stops" rather than "deletes",
+     because what the server already has stays. */
   'settings.diagnosticsDesc': {
-    es: 'Errores, tiempos de respuesta y las operaciones que haces, para detectar fallos. Nunca tu frase, tu clave ni tu contraseña. Si tienes cuenta de Cosmos Pay, se adjunta una firma de tu wallet que prueba que el reporte es tuyo.',
-    en: 'Errors, response times and the operations you run, so failures can be found. Never your recovery phrase, your key or your password. With a Cosmos Pay account, a signature from your wallet is attached proving the report is yours.',
-    pt: 'Erros, tempos de resposta e as operações que fazes, para detetar falhas. Nunca a tua frase, a tua chave ou a tua palavra-passe. Com conta Cosmos Pay, é anexada uma assinatura da tua wallet que prova que o relatório é teu.',
-    de: 'Fehler, Antwortzeiten und die von dir ausgeführten Vorgänge, damit Probleme gefunden werden. Niemals deine Wiederherstellungsphrase, dein Schlüssel oder dein Passwort. Mit einem Cosmos-Pay-Konto wird eine Signatur deiner Wallet angehängt, die belegt, dass der Bericht von dir stammt.',
-    fr: 'Erreurs, temps de réponse et opérations effectuées, pour détecter les pannes. Jamais votre phrase de récupération, votre clé ni votre mot de passe. Avec un compte Cosmos Pay, une signature de votre portefeuille est jointe et prouve que le rapport est le vôtre.',
+    es: 'Errores, tiempos de respuesta y las operaciones que haces, para detectar fallos. Nunca tu frase, tu clave ni tu contraseña. Si tienes cuenta de Cosmos Pay, se adjunta una firma de tu wallet que prueba que el reporte es tuyo, y también se comparten las direcciones de tu wallet en cada red para medir la actividad en la blockchain. Si lo desactivas, dejan de compartirse.',
+    en: 'Errors, response times and the operations you run, so failures can be found. Never your recovery phrase, your key or your password. With a Cosmos Pay account, a signature from your wallet is attached proving the report is yours, and your wallet’s addresses on each network are shared too, to measure on-chain activity. Turning this off stops sharing them.',
+    pt: 'Erros, tempos de resposta e as operações que fazes, para detetar falhas. Nunca a tua frase, a tua chave ou a tua palavra-passe. Com conta Cosmos Pay, é anexada uma assinatura da tua wallet que prova que o relatório é teu, e os endereços da tua wallet em cada rede também são partilhados, para medir a atividade na blockchain. Se desativares isto, deixam de ser partilhados.',
+    de: 'Fehler, Antwortzeiten und die von dir ausgeführten Vorgänge, damit Probleme gefunden werden. Niemals deine Wiederherstellungsphrase, dein Schlüssel oder dein Passwort. Mit einem Cosmos-Pay-Konto wird eine Signatur deiner Wallet angehängt, die belegt, dass der Bericht von dir stammt, und die Adressen deiner Wallet in jedem Netzwerk werden ebenfalls geteilt, um die On-Chain-Aktivität zu messen. Wenn du das ausschaltest, werden sie nicht mehr geteilt.',
+    fr: 'Erreurs, temps de réponse et opérations effectuées, pour détecter les pannes. Jamais votre phrase de récupération, votre clé ni votre mot de passe. Avec un compte Cosmos Pay, une signature de votre portefeuille est jointe et prouve que le rapport est le vôtre, et les adresses de votre portefeuille sur chaque réseau sont aussi partagées, pour mesurer l’activité on-chain. Si vous désactivez cette option, elles ne sont plus partagées.',
   },
 
   // ---- transaction guard (src/lib/txGuard.ts) ----
