@@ -23,8 +23,9 @@ import '@/styles/features/extras/add-asset.css';
 /* ---------------------------- ADD ASSET -----------------------------
  * Every network's assets, the way multi-network wallets offer them: a search and a network
  * selector over one list, and the same row everywhere (the user's call, 2026-12-08: Stellar's
- * were a button apart). A network's coin and what the wallet always reads say "included"; an
- * asset the person chooses is a switch. What the switch does depends on the network:
+ * were a button apart). Every row ends in a switch: what the person chooses first, then, at the
+ * bottom, a network's coin and what the wallet always reads, their switch locked on (not the word
+ * "included": the user's call, 2026-12-08). What a free switch does depends on the network:
  *
  * - Stellar: a trustline, a transaction on the ledger. On signs it and off removes it, each
  *   behind the usual signature confirmation; off is refused while any of it is held. It is a
@@ -129,6 +130,9 @@ export function AddAsset({ store }: { store: WalletStore }) {
   const others = catalog.filter(
     (e) => (net === 'all' || e.network === net) && rowMatches(query, [e.symbol, assetMeta(e.symbol).name, store.networkName(e.network), e.asset]),
   );
+  // What the person chooses first; what is always there (coins, registry tokens) at the bottom.
+  const choosable = others.filter((e) => e.kind === 'addable');
+  const included = others.filter((e) => e.kind !== 'addable');
 
   // On signs the trustline, off removes it; the switch shows where it is going while that is
   // signed, and goes back if it is cancelled or refused.
@@ -170,7 +174,7 @@ export function AddAsset({ store }: { store: WalletStore }) {
     );
   };
 
-  /** Stellar's coin, like every network's: always there. */
+  /** Stellar's coin, like every network's: always there, its switch locked on. */
   const xlmRow = (
     <AssetRowShell key="stellar:native" code="XLM" network="stellar">
       <span className="add-asset-text">
@@ -179,13 +183,12 @@ export function AddAsset({ store }: { store: WalletStore }) {
           {stellarName} · {t('addAsset.native')}
         </span>
       </span>
-      <span className="add-asset-state is-quiet">{t('addAsset.included')}</span>
+      <Switch on locked label={t('addAsset.alwaysShown', { symbol: 'XLM', network: stellarName })} />
     </AssetRowShell>
   );
 
   const catalogRow = (e: CatalogEntry) => {
     const name = store.networkName(e.network);
-    const on = e.kind !== 'addable' || isTracked(store.trackedTokens, e.network, e.asset);
     return (
       <AssetRowShell key={`${e.network}:${e.asset}`} code={e.symbol} network={e.network}>
         <span className="add-asset-text">
@@ -196,14 +199,14 @@ export function AddAsset({ store }: { store: WalletStore }) {
         </span>
         {e.kind === 'addable' ? (
           <Switch
-            on={on}
+            on={isTracked(store.trackedTokens, e.network, e.asset)}
             label={t('addAsset.showToken', { symbol: e.symbol, network: name })}
             onChange={(next) =>
               void (next ? store.trackToken(e.network, { symbol: e.symbol, asset: e.asset, decimals: e.decimals }) : store.untrackToken(e.network, e.asset))
             }
           />
         ) : (
-          <span className="add-asset-state is-quiet">{t('addAsset.included')}</span>
+          <Switch on locked label={t('addAsset.alwaysShown', { symbol: e.symbol, network: name })} />
         )}
       </AssetRowShell>
     );
@@ -265,9 +268,10 @@ export function AddAsset({ store }: { store: WalletStore }) {
       )}
 
       <div className="add-asset-list">
-        {showXlm && xlmRow}
         {showStellar && main.map(stellarRow)}
-        {others.map(catalogRow)}
+        {choosable.map(catalogRow)}
+        {showXlm && xlmRow}
+        {included.map(catalogRow)}
       </div>
 
       {/* The rest of Stellar's — a popularity ranking, not a check — only on Stellar, under a warning. */}

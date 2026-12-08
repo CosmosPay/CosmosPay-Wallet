@@ -436,13 +436,14 @@ The token list is a sheet from the bottom on a phone and a dialog in the middle 
 (`Sheet placement="center"`), like the platform's modal — the user's call: never a bottom sheet on a PC.
 
 **"Add an asset" covers every network, with one kind of row** (the user's call, 2026-12-08: Stellar's
-were a button apart). A coin and what is always read say "included"; a choice is a switch. On
-Stellar the switch is the trustline: on signs it (`addAssetTrustline`), off removes it
-(`removeAssetTrustline`, a limit of 0, refused while any is held), both behind the usual signature
-confirmation, and the screen stays put. XLM is "included", the account's own trustlines are always
-listed (to turn off), verified registry rows come first with their issuer, and the rest, the warning
-and the manual form only under the Stellar filter.
-Every other network lists its coin and registry tokens as "included" and each other token NEAR
+were a button apart). Every row ends in a switch. The choices come first; a coin and what is always
+read go at the bottom with the switch locked on (`<Switch locked>`, a lock in the knob), never the
+word "included". On Stellar the switch is the trustline: on signs it (`addAssetTrustline`), off
+removes it (`removeAssetTrustline`, a limit of 0, refused while any is held), both behind the usual
+signature confirmation, and the screen stays put. XLM is locked on, the account's own trustlines are
+always listed (to turn off), verified registry rows come first with their issuer, and the rest, the
+warning and the manual form only under the Stellar filter.
+Every other network lists its coin and registry tokens locked on, and each other token NEAR
 Intents lists (`lib/assetCatalog.ts`, from `store.intentsAssets`) as a switch: on, the token is
 tracked (`lib/trackedTokens.ts`, per wallet in storage, checked on the way in and out) and read
 with the registry's by `readNetworkBalances(network, address, tokens)` — EVM, SVM, Tron, NEAR

@@ -1627,7 +1627,7 @@ export const T: Record<string, Record<Lang, string>> = {
   'addAsset.descAll': { es: "Activa los activos que quieres en tu wallet, en cualquier red.", en: "Turn on the assets you want in your wallet, on any network.", pt: "Ativa os ativos que queres na tua carteira, em qualquer rede.", de: "Aktiviere die Assets, die du in deiner Wallet haben möchtest, in jedem Netzwerk.", fr: "Active les actifs que tu veux dans ton portefeuille, sur n’importe quel réseau." },
   'addAsset.removeHeld': { es: "Para quitar {code}, primero deja su saldo en 0.", en: "To remove {code}, first bring its balance to 0.", pt: "Para remover {code}, primeiro deixa o saldo em 0.", de: "Um {code} zu entfernen, bring zuerst seinen Saldo auf 0.", fr: "Pour retirer {code}, ramène d’abord son solde à 0." },
   'addAsset.native': { es: "Moneda de la red", en: "Network coin", pt: "Moeda da rede", de: "Netzwerk-Coin", fr: "Monnaie du réseau" },
-  'addAsset.included': { es: "Incluido", en: "Included", pt: "Incluído", de: "Enthalten", fr: "Inclus" },
+  'addAsset.alwaysShown': { es: "{symbol} en {network} siempre se muestra", en: "{symbol} on {network} is always shown", pt: "{symbol} em {network} sempre aparece", de: "{symbol} in {network} wird immer angezeigt", fr: "{symbol} sur {network} est toujours affiché" },
   'addAsset.showToken': { es: "Mostrar {symbol} en {network}", en: "Show {symbol} on {network}", pt: "Mostrar {symbol} em {network}", de: "{symbol} in {network} anzeigen", fr: "Afficher {symbol} sur {network}" },
   'addAsset.code': { es: 'Código del activo', en: 'Asset code', pt: 'Código do ativo', de: 'Asset-Code', fr: 'Code de l’actif' },
   'addAsset.issuer': { es: 'Emisor (G…)', en: 'Issuer (G…)', pt: 'Emissor (G…)', de: 'Aussteller (G…)', fr: 'Émetteur (G…)' },

@@ -2,7 +2,7 @@
    src/features/extras/AddAsset.tsx — every network's assets: a line under the title, the search
    and network selector on one row (a phone too), then the list. Rows as Home's assets are drawn:
    lines between them, the logo with its network's mark on the corner; every row ends in a switch
-   (on Stellar, a trustline) or "included".
+   (on Stellar, a trustline), locked on for what is always there.
    ===================================================================== */
 .add-asset-desc {
   margin: 4px 0 0;
@@ -96,27 +96,6 @@
   font-size: 12.5px;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/* a coin or a token the wallet always reads: a word, not a control */
-.add-asset-state {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.add-asset-state svg {
-  width: 16px;
-  height: 16px;
-}
-
-.add-asset-state.is-quiet {
-  color: var(--muted);
-  font-weight: 500;
 }
 
 .add-asset-label {
