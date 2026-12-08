@@ -1,8 +1,8 @@
 /* =====================================================================
    src/features/extras/AddAsset.tsx — every network's assets: a line under the title, the search
-   and network selector on one row, then the list. Rows as Home's assets are drawn: lines between
-   them, the logo with its network's mark on the corner; a Stellar row ends in a button (a
-   trustline), every other one in a switch or "included".
+   and network selector on one row (a phone too), then the list. Rows as Home's assets are drawn:
+   lines between them, the logo with its network's mark on the corner; every row ends in a switch
+   (on Stellar, a trustline) or "included".
    ===================================================================== */
 .add-asset-desc {
   margin: 4px 0 0;
@@ -182,12 +182,13 @@
 .add-asset .screen-header { margin-bottom: 8px; }
 .add-asset .screen-header-title { font-size: clamp(28px, 4vw, 34px); letter-spacing: -0.8px; }
 .add-asset .btn-primary, .add-asset .btn-ghost { border-radius: 6px !important; font-size: 14px; }
-.add-asset-tools { flex-wrap: wrap; }
-.add-asset-search { min-width: 160px; }
+.add-asset-search { min-width: 0; }
 .add-asset .input { font-weight: 400; }
+/* One row on a phone too, as on Home and in the swap's token list: the search, and beside it the
+   "Networks" button, named and capped. */
 @media (max-width: 480px) {
-  .add-asset-search { flex-basis: 100%; }
+  .add-asset-tools { gap: 8px; }
   .add-asset-tools .net-select-btn-label { display: block; }
-  .add-asset-tools .net-select-btn { max-width: 100%; }
+  .add-asset-tools .net-select-btn { max-width: 168px; padding-inline: 10px; }
   .add-asset-sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
 }

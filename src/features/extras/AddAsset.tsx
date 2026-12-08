@@ -244,7 +244,7 @@ export function AddAsset({ store }: { store: WalletStore }) {
             sub: count(counts.get(id) ?? 0),
             section: 'top' as const,
           }))}
-          all={{ name: t('home.allNetworksLong'), sub: count(catalog.length + stellarCount) }}
+          all={{ name: t('home.allNetworksLong'), button: t('home.filterNetworks'), sub: count(catalog.length + stellarCount) }}
           labels={{
             title: t('home.filterNetworks'),
             search: t('networks.search'),
