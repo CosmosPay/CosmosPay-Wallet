@@ -3,7 +3,8 @@
  *
  *   npm run desktop:icons    # this, then `tauri icon resources/icon.png`
  *
- * `public/logo-white.png` is a white glyph on transparency, which is right for the app's
+ * `public/logo-white.png` (the C, written by `npm run brand:icons` from public/favicon.svg) is a
+ * white glyph on transparency, which is right for the app's
  * own dark chrome and wrong for every desktop icon surface: a Windows taskbar in light
  * mode, a macOS Dock, a GNOME grid. Handed straight to `tauri icon` it produces an app
  * that looks uninstalled. The same trap `scripts/android-icons.ts` documents for the flat

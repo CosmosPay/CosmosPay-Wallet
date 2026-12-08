@@ -538,8 +538,15 @@ each surface applies it.
   or it ships amber. Any value other than `dev` / `release` throws instead of guessing.
 - **Nothing dev is committed, and nothing committed is tinted.** The dev art is derived at
   build time, into `dist/` or the generated native projects; `public/`, `resources/` and
-  `src-tauri/icons/` stay brand art. Regenerate those as before (`npm run desktop:icons`,
-  `npm run android:icons`) and the dev versions follow with no second step.
+  `src-tauri/icons/` stay brand art. Regenerate them all with `npm run brand:icons` and the dev
+  versions follow with no second step.
+- **Every raster is drawn from `public/favicon.svg`, the C.** The circle with an orbit is the
+  OLD mark. `npm run brand:icons` (`scripts/brandIcons.ts`) writes the web app icons, the
+  WalletConnect icon (`logo-512.png`) and `logo-white.png` / `logo-black.png`, then runs
+  `desktop:icons` and `android:icons`, which draw the native sets from `logo-white.png`. A
+  new favicon means rerunning it. `tests/unit/brandIcons.test.ts` re-renders each file and
+  fails on a stale one. Until 2026-12-08 everything but the favicon and the extension still
+  showed the old mark.
 - **The desktop icon is config, not a file swap.** `generate_context!` and tauri-build
   embed `bundle.icon` at compile time, so `desktop:dev` / `desktop:build` go through
   `scripts/tauri-desktop.ts`, which adds a `--config` overlay. Plain `tauri dev` skips it
@@ -551,8 +558,10 @@ Without these files, a phone could only bookmark the web wallet, and the bookmar
 browser tab (the user's report, 2026-12-08). Keep all four parts:
 
 - `public/manifest.webmanifest`, with relative URLs so one file serves `/` and `/wallet/`.
-- `public/icons/app-192.png`, `app-512.png` (also the maskable one) and `apple-touch-icon.png`.
-  They are opaque PNGs resized from `resources/icon.png`. iOS ignores an SVG home-screen icon.
+  `name` and `short_name` are both "Cosmos Pay Wallet": the home screen shows `short_name`.
+- `public/icons/app-192.png`, `app-512.png`, `app-maskable-512.png` and `apple-touch-icon.png`.
+  These are opaque tiles of the C, written by `npm run brand:icons`. iOS ignores an SVG
+  home-screen icon.
 - The links in `WalletDocument.astro`.
 - `public/app-sw.js`, registered by `lib/installable.ts` on the web build only. Chrome offers
   "Install app" only to a page whose worker handles `fetch`.
