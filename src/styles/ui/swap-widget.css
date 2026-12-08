@@ -480,7 +480,8 @@
   text-overflow: ellipsis;
 }
 
-/* What a held token can pay, and on the pay side its total under it, small, when they differ. */
+/* What a held token can pay, and on the pay side its total under it: the bare figure, small, when
+   the two differ (the user's call, 2026-12-08: no label). */
 .swapw-pick-amounts {
   flex-shrink: 0;
   display: flex;

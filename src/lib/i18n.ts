@@ -878,7 +878,6 @@ export const T: Record<string, Record<Lang, string>> = {
   'swapw.pickPay': { es: "¿Con qué pagas?", en: "What do you pay with?", pt: "Com o que pagas?", de: "Womit zahlst du?", fr: "Avec quoi paies-tu ?" },
   'swapw.pickReceive': { es: "¿Qué quieres recibir?", en: "What do you want to receive?", pt: "O que queres receber?", de: "Was möchtest du erhalten?", fr: "Que veux-tu recevoir ?" },
   'swapw.held': { es: "Tus activos", en: "Your assets", pt: "Os teus ativos", de: "Deine Assets", fr: "Tes actifs" },
-  'swapw.heldTotal': { es: "Total: {amount}", en: "Total: {amount}", pt: "Total: {amount}", de: "Gesamt: {amount}", fr: "Total : {amount}" },
   'swapw.all': { es: "Todos los activos", en: "All assets", pt: "Todos os ativos", de: "Alle Assets", fr: "Tous les actifs" },
   'swapw.settings': { es: "Ajustes del intercambio", en: "Swap settings", pt: "Definições da troca", de: "Tausch-Einstellungen", fr: "Réglages de l’échange" },
   'swapw.slippage': { es: "Deslizamiento máximo", en: "Maximum slippage", pt: "Deslize máximo", de: "Maximaler Slippage", fr: "Glissement maximal" },

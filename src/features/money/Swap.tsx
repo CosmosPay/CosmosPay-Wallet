@@ -684,7 +684,6 @@ export function Swap({ store }: { store: WalletStore }) {
           held: t('swapw.held'),
           all: t('swapw.all'),
           none: t('send.noAsset'),
-          total: (amount) => t('swapw.heldTotal', { amount }),
         }}
       />
     </form>

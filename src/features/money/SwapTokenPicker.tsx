@@ -45,7 +45,7 @@ export function SwapTokenPicker({
   networkName: (id: NetworkId) => string;
   onPick: (t: SwapToken) => void;
   onClose: () => void;
-  labels: { search: string; clear: string; close: string; held: string; all: string; none: string; total: (amount: string) => string };
+  labels: { search: string; clear: string; close: string; held: string; all: string; none: string };
   desktop: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -85,7 +85,7 @@ export function SwapTokenPicker({
         {amount !== null && (
           <span className="swapw-pick-amounts">
             <span className="swapw-pick-bal">{free ?? amount}</span>
-            {free !== null && free !== amount && <span className="swapw-pick-total">{labels.total(amount)}</span>}
+            {free !== null && free !== amount && <span className="swapw-pick-total">{amount}</span>}
           </span>
         )}
         <span className="swapw-pick-check" aria-hidden="true">
