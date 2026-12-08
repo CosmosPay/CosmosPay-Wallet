@@ -68,6 +68,15 @@
   line-height: 1.5;
 }
 
+/* Typing what to receive: what the quote delivers when it could not land on the typed figure. */
+.swapw-off-target {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The flip belongs to the seam, even when an error makes one panel taller. */
 
 .swapw-flip {

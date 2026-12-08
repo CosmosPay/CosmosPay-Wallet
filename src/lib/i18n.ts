@@ -873,6 +873,8 @@ export const T: Record<string, Record<Lang, string>> = {
   'swapw.pay': { es: "Pagas", en: "You pay", pt: "Pagas", de: "Du zahlst", fr: "Tu paies" },
   'swapw.receive': { es: "Recibes", en: "You receive", pt: "Recebes", de: "Du erhältst", fr: "Tu reçois" },
   'swapw.receiveOn': { es: "Llega a tu dirección en {network}", en: "Arrives at your address on {network}", pt: "Chega ao teu endereço em {network}", de: "Kommt an deiner Adresse in {network} an", fr: "Arrive à ton adresse sur {network}" },
+  // Typing what to receive: the closest the route could quote, when it is not the typed figure.
+  'swapw.quotedOut': { es: "Con esta cotización recibes ≈ {amount} {code}", en: "This quote delivers ≈ {amount} {code}", pt: "Com esta cotação recebes ≈ {amount} {code}", de: "Mit diesem Angebot erhältst du ≈ {amount} {code}", fr: "Avec cette cotation, tu reçois ≈ {amount} {code}" },
   'swapw.selectToken': { es: "Elegir", en: "Select", pt: "Escolher", de: "Wählen", fr: "Choisir" },
   'swapw.changeToken': { es: "Cambiar {token} en {network}", en: "Change {token} on {network}", pt: "Mudar {token} em {network}", de: "{token} in {network} ändern", fr: "Changer {token} sur {network}" },
   'swapw.pickPay': { es: "¿Con qué pagas?", en: "What do you pay with?", pt: "Com o que pagas?", de: "Womit zahlst du?", fr: "Avec quoi paies-tu ?" },

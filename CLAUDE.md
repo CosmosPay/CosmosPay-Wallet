@@ -346,6 +346,11 @@ beside the address.
 "you pay" / "you receive" panels with a token button naming its network, the flip on their seam,
 the quote following the inputs on its own (debounced, refreshed while it sits, quoted whatever
 the balance; an answer for stale inputs dropped), an estimate from NEAR Intents' prices before it,
+**either amount typed** (the user's call, 2026-12-07: "quiero poder escribir cuanto quiero recibir"):
+every route is quoted by the amount PAID, so typing what to receive searches for what to pay with real
+quotes (`lib/swapReceive.ts`: at most `RECEIVE_MAX_QUOTES`, taken within `RECEIVE_SLACK_BPS` over the
+figure, else the screen says what the closest quote delivers) and the swap goes for the amount found,
+with its quote; the flip carries the typed figure across with its token,
 the rate (tap to invert) with the details folded under it, slippage in the header's gear (Auto,
 0.5, 1, 2%) threaded through every quote AND its swap, and one button that says what is missing;
 quote errors show under it, never as toasts. Routes are `lib/swapCatalog.ts` (the platform's
