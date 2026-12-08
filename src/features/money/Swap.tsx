@@ -641,7 +641,6 @@ export function Swap({ store }: { store: WalletStore }) {
       )}
 
       <div className="swapw-foot kb-dock">
-        <span className="sr-only" role="status">{cta.label}</span>
         <PrimaryButton type="submit" disabled={!cta.ok || store.busy}>
           {store.busy ? <Spinner /> : cta.label}
         </PrimaryButton>
