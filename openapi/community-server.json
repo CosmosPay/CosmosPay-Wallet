@@ -28588,6 +28588,135 @@
           "Soroban RPC"
         ]
       }
+    },
+    "/v1/explorer/account": {
+      "get": {
+        "description": "Called by the explorer's server with `Authorization: Bearer <access token>` from its own sign-in, and no API key: the token must be RS256, signed by the provider's published keys, for the configured issuer and the explorer's client id, and inside its lifetime, or the answer is `401 invalid_token` whatever failed. The account is found by the token's email only when `email_verified` is true; otherwise, or with no account, both lists are empty. Activity is the latest 50 records the account's own API keys wrote, across products, newest first.",
+        "operationId": "ExplorerController_account_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              },
+              "Cache-Control": {
+                "description": "Always `no-store`: one person’s data, read live.",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorerAccountEntity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: the bearer token is missing, malformed, not RS256, not signed by the provider's keys, for another issuer or audience, or expired. Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "invalid_token": {
+                    "summary": "invalid_token: The bearer token is missing, invalid or expired",
+                    "value": {
+                      "statusCode": 401,
+                      "code": "invalid_token",
+                      "error": "Unauthorized",
+                      "message": "The access token is missing, invalid or expired. Sign in again.",
+                      "path": "/v1/explorer/account",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "`explorer_link_disabled`: this deployment has no explorer sign-in configured. `provider_unavailable`: the sign-in provider's keys could not be read; retry shortly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "explorer_link_disabled": {
+                    "summary": "explorer_link_disabled: This deployment does not serve the explorer account read",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "explorer_link_disabled",
+                      "error": "Service Unavailable",
+                      "message": "The explorer account link is not enabled on this deployment.",
+                      "path": "/v1/explorer/account",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "provider_unavailable": {
+                    "summary": "provider_unavailable: The sign-in provider's keys could not be read",
+                    "value": {
+                      "statusCode": 503,
+                      "code": "provider_unavailable",
+                      "error": "Service Unavailable",
+                      "message": "The sign-in provider could not be reached. Retry shortly.",
+                      "path": "/v1/explorer/account",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "explorer-token": []
+          }
+        ],
+        "summary": "The signed-in explorer user's Cosmos Wallet wallets and latest activity",
+        "tags": [
+          "explorer"
+        ],
+        "x-cosmos-public": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "explorer:account",
+            "limit": 300,
+            "windowMs": 60000
+          }
+        ]
+      }
     }
   },
   "info": {
@@ -28726,6 +28855,10 @@
       "description": "SEP-1 discovery, SEP-10 web authentication and SEP-30 account recovery, served only by a recovery deployment."
     },
     {
+      "name": "explorer",
+      "description": "What the Cosmos Explorer reads about the person signed in to it: their Cosmos Wallet wallets and latest activity, behind the explorer’s own access token."
+    },
+    {
       "name": "plugins",
       "description": "Extensions served under a slug: list them, install one for this key, and run its actions."
     },
@@ -28778,6 +28911,12 @@
         "bearerFormat": "JWT",
         "type": "http",
         "description": "A token from THIS recovery server: `POST /v1/sep10/auth` (the account's key) or `POST /v1/sep30/identity` / `/identity/email/verify` (an inbox). The sibling server never accepts it."
+      },
+      "explorer-token": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "An access token from the Cosmos Explorer's own sign-in (RS256, issued for the explorer's client id), sent by the explorer's server."
       }
     },
     "schemas": {
@@ -50790,6 +50929,212 @@
           "delayReason"
         ]
       },
+      "ExplorerWalletEntity": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "example": "stellar",
+            "description": "The chain the wallet is on: `stellar`, `solana`, `monad` or `arc`."
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "stellar",
+              "stellar-testnet",
+              "solana",
+              "solana-devnet",
+              "monad",
+              "monad-testnet",
+              "arc",
+              "arc-testnet",
+              "ethereum",
+              "ethereum-sepolia",
+              "base",
+              "base-sepolia",
+              "arbitrum",
+              "arbitrum-sepolia",
+              "polygon",
+              "polygon-amoy",
+              "bnb",
+              "bnb-testnet",
+              "optimism",
+              "optimism-sepolia",
+              "avalanche",
+              "avalanche-fuji",
+              "plasma",
+              "plasma-testnet",
+              "gnosis",
+              "gnosis-chiado",
+              "scroll",
+              "scroll-sepolia",
+              "berachain",
+              "berachain-bepolia",
+              "abstract",
+              "abstract-testnet",
+              "xlayer",
+              "xlayer-testnet",
+              "robinhood",
+              "robinhood-testnet"
+            ],
+            "nullable": true,
+            "example": "stellar",
+            "description": "The chain's mainnet explorer id. A wallet records no network tier, and the same key is the same account on the chain's test network."
+          },
+          "address": {
+            "type": "string",
+            "example": "GCALNQQBXAPZ2WIRSDDBMSTAKCUH5SG6U76YBFLQLIXJTF7FE5AX7AOO"
+          },
+          "label": {
+            "type": "string",
+            "nullable": true,
+            "example": null,
+            "description": "Always null today: no label is stored for a wallet."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "cosmos-wallet"
+            ],
+            "example": "cosmos-wallet"
+          }
+        },
+        "description": "One wallet of the signed-in person's Cosmos Wallet account: the address it signed up with, or a wallet it backed up.",
+        "required": [
+          "chain",
+          "network",
+          "address",
+          "label",
+          "source"
+        ]
+      },
+      "ExplorerActivityEntity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cmh4x2k9a0001l70g8v5q3z2w",
+            "description": "The record's id in its own product."
+          },
+          "product": {
+            "type": "string",
+            "example": "swaps",
+            "description": "The product: `swaps`, `pay`, `bridge`, `liquidity`, `ramps` or `protected-payments` (the last two where this deployment runs them)."
+          },
+          "kind": {
+            "type": "string",
+            "example": "swap",
+            "description": "What happened: `swap`, `cross_chain_swap`, `usdt0_transfer`, `payment_link`, `payment_request`, `pool_deposit`, `pool_withdraw`, `p2p_buy`, `p2p_sell` or `protected_payment`."
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "stellar",
+              "stellar-testnet",
+              "solana",
+              "solana-devnet",
+              "monad",
+              "monad-testnet",
+              "arc",
+              "arc-testnet",
+              "ethereum",
+              "ethereum-sepolia",
+              "base",
+              "base-sepolia",
+              "arbitrum",
+              "arbitrum-sepolia",
+              "polygon",
+              "polygon-amoy",
+              "bnb",
+              "bnb-testnet",
+              "optimism",
+              "optimism-sepolia",
+              "avalanche",
+              "avalanche-fuji",
+              "plasma",
+              "plasma-testnet",
+              "gnosis",
+              "gnosis-chiado",
+              "scroll",
+              "scroll-sepolia",
+              "berachain",
+              "berachain-bepolia",
+              "abstract",
+              "abstract-testnet",
+              "xlayer",
+              "xlayer-testnet",
+              "robinhood",
+              "robinhood-testnet"
+            ],
+            "nullable": true,
+            "example": "stellar",
+            "description": "Where it happened, as an explorer network id; null when unknown."
+          },
+          "txHash": {
+            "type": "string",
+            "nullable": true,
+            "example": "a3f1c9e2b4d5a6c7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1",
+            "description": "The transaction, once it reached its network. Null before that: a transaction built and never sent is not shown."
+          },
+          "amount": {
+            "type": "string",
+            "nullable": true,
+            "example": "25.5",
+            "description": "A decimal string in the asset's own units."
+          },
+          "asset": {
+            "type": "string",
+            "nullable": true,
+            "example": "XLM",
+            "description": "The asset's code; null where only a contract address is known."
+          },
+          "status": {
+            "type": "string",
+            "example": "succeeded",
+            "description": "The record's own status, lower-case."
+          },
+          "createdAt": {
+            "type": "string",
+            "example": "2026-12-03T14:05:00.000Z"
+          }
+        },
+        "description": "One thing the signed-in person did through a Cosmos product, from the records this service keeps under the account's own API keys.",
+        "required": [
+          "id",
+          "product",
+          "kind",
+          "network",
+          "txHash",
+          "amount",
+          "asset",
+          "status",
+          "createdAt"
+        ]
+      },
+      "ExplorerAccountEntity": {
+        "type": "object",
+        "properties": {
+          "wallets": {
+            "description": "One per network and address.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplorerWalletEntity"
+            }
+          },
+          "activity": {
+            "description": "The latest 50 events across products, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplorerActivityEntity"
+            }
+          }
+        },
+        "description": "The signed-in person's Cosmos Wallet wallets and their latest activity. Both empty when the sign-in has no verified email, or no account uses it.",
+        "required": [
+          "wallets",
+          "activity"
+        ]
+      },
       "ApiErrorBodyEntity": {
         "type": "object",
         "properties": {
@@ -50909,6 +51254,8 @@
               "no_sellers",
               "order_not_payable",
               "order_not_cancellable",
+              "invalid_token",
+              "explorer_link_disabled",
               "misconfigured",
               "internal_error"
             ],
