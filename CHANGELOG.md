@@ -2,6 +2,18 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.28.0] - 2026-12-08
+
+### Features
+- Slide the tab panel sideways on a tab change (9794a26)
+- Ease the tab slide instead of pushing pages edge to edge (22f59e9)
+- One kind of row on every network, Stellar's trustlines as switches (73a5a03)
+- Included assets at the bottom, their switch locked on (98e85dd)
+
+### Bug Fixes
+- Search and network selector on one row on a phone, as in the swap (f2c7cc8)
+- Make the web wallet installable on a phone (bc15152)
+
 ## [1.27.1] - 2026-12-08
 
 ### Miscellaneous
