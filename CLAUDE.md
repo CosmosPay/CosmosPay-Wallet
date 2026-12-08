@@ -1832,6 +1832,8 @@ phone's settings path says "Cosmos Pay" because that is still the installed app'
 Some identifiers keep the old name ON PURPOSE and never change: `window.cosmosWallet`,
 `isCosmosWallet`, the rdns `lat.cosmospay.wallet`, `SIGN_MESSAGE_DOMAIN` and `ATTESTATION_DOMAIN`
 (a new domain is a different signature), and every storage key.
+The swap's commission is **Cosmos Payment Gateway**'s (the user's call, 2026-12-08): the details
+name it so ("Comisión de Cosmos Payment Gateway", `swap.fee`), never the wallet's, beside the bridge's fee.
 
 **Copy never names a provider** (the product owner's rule, as on the developer platform): no
 string a person reads names the services Cosmos Pay is built on (`src/constants/providerNames.ts`);
