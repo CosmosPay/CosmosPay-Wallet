@@ -27,6 +27,13 @@
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--bg);
+  transition: border-color var(--dur-quick) var(--ease-out);
+}
+
+/* The panel shows where the typing goes: its line brightens, and the amount draws no box of
+   its own inside it (the user's call: a ring around the figure looked wrong). */
+.swapw-panel:has(.swapw-amount:focus-visible) {
+  border-color: var(--muted);
 }
 
 .swapw-panel.is-get {
@@ -79,8 +86,7 @@
 }
 
 .swapw-amount:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 4px;
+  outline: none;
 }
 
 .swapw-amount.is-invalid {
