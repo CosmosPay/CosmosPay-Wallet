@@ -132,6 +132,9 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   between lines. Write new code with the new pieces, never the old names. `base.css` still pills
   every `<button>` with `!important` — draw a row's divider with a pseudo-element, not a
   `border-bottom`, and give a card that is a button its own radius with `!important`.
+  Lines are quiet (the user's call, 2026-12-08): `--line` sits a hair above the surfaces, and a
+  close is the bare X (`.sheet-close`: no outline, no fill, muted until hovered), the same in every
+  sheet and the drawer — never a framed X.
 - **The voice is tú** (the user's call): the Spanish copy never uses voseo ("Prueba", "Ingresa",
   "Puedes", never "Probá", "Ingresá", "Podés").
 - **Ink is primary, blue is tertiary.** Primary buttons are solid ink (black in light, white in
