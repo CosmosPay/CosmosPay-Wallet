@@ -202,11 +202,15 @@
    Every move eases: nothing jumps and nothing runs linear (a spinner's endless turn is
    the one exception). Enter with --ease-out (quick start, soft landing), leave with
    --ease-in, travel between two places with --ease-in-out; --ease-ink is the snap buttons'
-   fill. Durations by size of the move: --dur-quick for colour and border, --dur-base for
+   fill. A long move (a page sliding in, the tabs' line) glides in on --ease-out-strong, quick
+   and then a long soft landing, and a page it replaces leaves on --ease-in-strong.
+   Durations by size of the move: --dur-quick for colour and border, --dur-base for
    small moves and every way out, --dur-slow for a panel coming in. */
 :root {
   --ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-in: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-out-strong: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-in-strong: cubic-bezier(0.3, 0, 0.8, 0.15);
   --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
   --ease-ink: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-quick: 0.18s;

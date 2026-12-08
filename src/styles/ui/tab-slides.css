@@ -26,12 +26,19 @@
   overflow-clip-margin: var(--gutter);
 }
 
-/* The same time and curve as the tabs' line (tabs.css), so the two move as one. */
+/* Two different moves, not one page pushing another: the old tab speeds away and is gone in a
+   blink, then the new one fades in over it while it glides to a soft stop, on the tabs' line's own
+   curve and time (tabs.css). The new tab's slide is the longest of the four; its end is what
+   TabSlides.tsx waits for. */
 .tab-slide.is-in {
-  animation: tabSlideIn var(--dur-base) var(--ease-in-out) both;
+  animation:
+    tabSlideIn var(--dur-slow) var(--ease-out-strong) both,
+    fadeIn 0.26s var(--ease-out) 0.07s both;
 }
 
 .tab-slide.is-out {
-  animation: tabSlideOut var(--dur-base) var(--ease-in-out) both;
+  animation:
+    tabSlideOut var(--dur-base) var(--ease-in-strong) both,
+    fadeOut 0.14s var(--ease-out) both;
   pointer-events: none;
 }

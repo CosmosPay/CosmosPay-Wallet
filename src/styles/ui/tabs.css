@@ -30,7 +30,8 @@
   color: var(--text);
 }
 
-/* The stretch of line under the chosen tab, one for the row: it slides from tab to tab, its place
+/* The stretch of line under the chosen tab, one for the row: it glides from tab to tab with the
+   panel (tab-slides.css: the same curve and time as the tab coming in), its place
    and width measured by Tabs.tsx. Hidden until placed, so the first paint has nothing to slide. */
 .tabs-ink {
   display: none;
@@ -42,8 +43,8 @@
   background: var(--brand);
   transform: translateX(var(--tab-ink-x, 0px));
   transition:
-    transform var(--dur-base) var(--ease-in-out),
-    width var(--dur-base) var(--ease-in-out);
+    transform var(--dur-slow) var(--ease-out-strong),
+    width var(--dur-slow) var(--ease-out-strong);
   pointer-events: none;
 }
 
@@ -62,7 +63,7 @@
 @media (prefers-reduced-motion: reduce) {
   .tabs-ink {
     transition:
-      transform var(--dur-base) var(--ease-in-out),
-      width var(--dur-base) var(--ease-in-out) !important;
+      transform var(--dur-slow) var(--ease-out-strong),
+      width var(--dur-slow) var(--ease-out-strong) !important;
   }
 }

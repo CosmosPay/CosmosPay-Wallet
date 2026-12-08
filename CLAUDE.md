@@ -145,7 +145,9 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   circle of `--ink` from where the pointer entered (`PrimaryButton`/`GhostButton` already do).
   Solid buttons fill with the canvas, outlined ones with the brand blue. Touch has no hover.
 - **Every move eases** (the user's rule): transitions and animations use the motion tokens in
-  `theme.css` (`--ease-out` in, `--ease-in` out, `--ease-in-out` between, `--dur-quick/base/slow`)
+  `theme.css` (`--ease-out` in, `--ease-in` out, `--ease-in-out` between, `--dur-quick/base/slow`;
+  a long move — a tab's page gliding in, the tabs' line — on `--ease-out-strong`, what it replaces
+  leaving on `--ease-in-strong`, never two pages locked together on one symmetric curve)
   — never a bare jump, never `linear` except a spinner's endless turn. A state change on a
   control (colour, border, check) transitions too; a theme flip cross-fades through
   `document.startViewTransition`. Setting `transition` on a button replaces the global press
