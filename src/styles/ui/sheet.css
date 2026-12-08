@@ -173,20 +173,20 @@
    below), so its slide is named back in; the centred dialog fades in place instead of rising.
    Sheet.tsx closes the dialog when whichever of the two runs ends. */
 @media (prefers-reduced-motion: reduce) {
-  .sheet:not(.is-center) .sheet-panel {
+  .sheet:not(.is-center) > .sheet-panel {
     transition: transform var(--dur-base) var(--ease-in) !important;
   }
 
-  .sheet.is-open:not(.is-center) .sheet-panel {
+  .sheet.is-open:not(.is-center) > .sheet-panel {
     transition: transform var(--dur-slow) var(--ease-out) !important;
   }
 
-  .sheet.is-center .sheet-panel {
+  .sheet.is-center > .sheet-panel {
     opacity: 0;
     transform: none;
   }
 
-  .sheet.is-center.is-open .sheet-panel {
+  .sheet.is-center.is-open > .sheet-panel {
     opacity: 1;
   }
 }

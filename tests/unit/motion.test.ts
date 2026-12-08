@@ -122,8 +122,8 @@ test('the swap\'s flip arrows still turn under reduced motion (the user\'s call,
 test('a sheet from the bottom still slides up under reduced motion (the user\'s call, 2026-12-08)', () => {
   const { blocks } = reducedBlocks(read(join(STYLES, 'ui', 'sheet.css')));
   const found = blocks.flatMap(rules);
-  const leaving = found.find((r) => r.selector === '.sheet:not(.is-center) .sheet-panel');
-  const arriving = found.find((r) => r.selector === '.sheet.is-open:not(.is-center) .sheet-panel');
+  const leaving = found.find((r) => r.selector === '.sheet:not(.is-center) > .sheet-panel');
+  const arriving = found.find((r) => r.selector === '.sheet.is-open:not(.is-center) > .sheet-panel');
   assert.match(leaving?.decls ?? '', /transition\s*:\s*transform\s[^;]*!important/);
   assert.match(arriving?.decls ?? '', /transition\s*:\s*transform\s[^;]*!important/);
 });
