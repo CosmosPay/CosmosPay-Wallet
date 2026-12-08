@@ -152,10 +152,13 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   Windows' "Animation effects" off, every screen snapped). Under `prefers-reduced-motion` the one
   block in `animations.css` lets only properties that move nothing transition (colour, border,
   opacity…), and re-declares each moving entrance's keyframes as a fade under the same name;
-  sheets and dropdowns fade in place and close on that fade (`transitions` in `src/lib/motion.ts`).
+  dropdowns and the centred dialog fade in place and close on that fade (`transitions` in
+  `src/lib/motion.ts`).
   A sheet may adjust its own geometry under the query, never switch transitions or animations
-  off wholesale — `tests/unit/motion.test.ts` fails on that. One turn stays on purpose: the swap's
-  flip arrows rotate in place on the tap (the user's call, 2026-12-08), named back in `swap.css`.
+  off wholesale — `tests/unit/motion.test.ts` fails on that. Two moves stay on purpose (the
+  user's calls, 2026-12-08), each named back in its own sheet: a sheet from the bottom still
+  slides up and down (`src/styles/ui/sheet.css`), and the swap's flip arrows rotate in place on
+  the tap (`swap.css`).
 - **Every text colour is AA on `--bg` and on `--glass-bg`.** `--dimmer` is 3:1 and only for
   large figures and marks. Check new tokens with a contrast calculator before adding them.
 

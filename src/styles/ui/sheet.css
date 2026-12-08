@@ -168,17 +168,24 @@
   height: 18px;
 }
 
-/* With the system's reduced motion the panel neither slides up nor rises: it fades in place
-   (animations.css keeps opacity easing and drops the transform's), and Sheet.tsx closes the
-   dialog when that fade ends. */
+/* With the system's reduced motion animations.css drops every transform's easing. A sheet from
+   the bottom still slides up and back down (the user's call, 2026-12-08: it has to come from
+   below), so its slide is named back in; the centred dialog fades in place instead of rising.
+   Sheet.tsx closes the dialog when whichever of the two runs ends. */
 @media (prefers-reduced-motion: reduce) {
-  .sheet .sheet-panel,
+  .sheet:not(.is-center) .sheet-panel {
+    transition: transform var(--dur-base) var(--ease-in) !important;
+  }
+
+  .sheet.is-open:not(.is-center) .sheet-panel {
+    transition: transform var(--dur-slow) var(--ease-out) !important;
+  }
+
   .sheet.is-center .sheet-panel {
     opacity: 0;
     transform: none;
   }
 
-  .sheet.is-open .sheet-panel,
   .sheet.is-center.is-open .sheet-panel {
     opacity: 1;
   }
