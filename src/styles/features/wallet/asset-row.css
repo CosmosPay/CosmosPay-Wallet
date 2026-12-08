@@ -113,6 +113,13 @@
   color: var(--muted);
 }
 
+/* A swap still on its way to this asset (lib/pendingSwaps.ts): under the balance, apart from it. */
+.asset-row-pending {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
 /* The price and the day's move as columns of their own: only Home's table on a PC window
    draws them (home.css); everywhere else the line under the name says the same. */
 .asset-row-col {

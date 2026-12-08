@@ -123,8 +123,11 @@ import type { EasyRecoveryLink, EasyRecoveryPayload } from '@/lib/easyRecovery';
 import { useEasyRecovery, type EasyRecoveryClaimFailure } from '@/state/useEasyRecovery';
 import { MOUSE_NAV_GRACE_MS, NAV_REWIND_TIMEOUT_MS } from '@/constants/ui';
 import { expire, hydrate, invalidate, run } from '@/lib/query';
-import { bridgedAmount, type Usdt0Route } from '@/lib/usdt0';
-import { USDT0_ROUTES_TTL_MS } from '@/constants/usdt0';
+import { bridgedAmount, evmAddressToBytes32, type Usdt0Route } from '@/lib/usdt0';
+import { atLeast, bridgeQuoteHonours, creditedUsdt0, landsDirectly, relayCandidates, relayFreeLegs, relayMinimum, type RelayQuote } from '@/lib/usdt0Relay';
+import { RELAY_BALANCE_READ_MS, RELAY_BALANCE_READS, USDT0_ROUTES_TTL_MS, USDT0_STELLAR } from '@/constants/usdt0';
+import { CCTP_ROUTES, USDC_STELLAR } from '@/constants/cctp';
+import { cctpHook, cctpMintRecipient, cctpRequoteHonours, dexCctpMinimum, type DexCctpQuote } from '@/lib/cctp';
 import { AFTER_OPERATION_REREAD_MS } from '@/constants/home';
 import { useQueryValue } from '@/hooks/useQuery';
 import { useDeviceAuth } from '@/state/useDeviceAuth';
@@ -165,6 +168,7 @@ import {
   TTL,
   accountKey,
   chainsKey,
+  crossChainActivityKey,
   historyKey,
   networksKey,
   INTENTS_ASSETS_KEY,
@@ -209,6 +213,7 @@ import {
   getAccountState,
   getHistory,
   getPrices,
+  explorerTxUrl,
   networkEnv,
   ledgerName,
   resolveNetwork,
@@ -258,10 +263,14 @@ import {
   quoteCrossChainSwap as cpQuoteCrossChainSwap,
   createCrossChainSwap as cpCreateCrossChainSwap,
   reportCrossChainDeposit as cpReportCrossChainDeposit,
+  listCrossChainSwaps as cpListCrossChainSwaps,
   listUsdt0Routes as cpListUsdt0Routes,
   quoteUsdt0 as cpQuoteUsdt0,
   createUsdt0Transfer as cpCreateUsdt0Transfer,
   submitUsdt0Transfer as cpSubmitUsdt0Transfer,
+  quoteCctp as cpQuoteCctp,
+  createCctpTransfer as cpCreateCctpTransfer,
+  submitCctpTransfer as cpSubmitCctpTransfer,
   createChainSwap as cpCreateChainSwap,
   submitChainSwap as cpSubmitChainSwap,
   signInEmailStart,
@@ -291,9 +300,15 @@ import {
   type CrossChainTarget,
   type CrossChainNetwork,
   type Usdt0Quote,
+  type CctpQuote,
+  type RouteAfter,
+  routeAfter,
   recoverySetupSponsored,
 } from '@/lib/cosmospay';
 import { useToast } from '@/state/useToast';
+import { useActivityJournal } from '@/state/useActivityJournal';
+import { activityId, crossChainSwapEntry, mergeActivity, withGatewaySwaps, type ActivityEntry } from '@/lib/activityJournal';
+import { CROSS_CHAIN_ACTIVITY_TAKE } from '@/constants/activity';
 import { usePreferences, applyLangEarly, applySavedThemeEarly, savedRequireConfirm } from '@/state/usePreferences';
 import { useSigningGate } from '@/state/useSigningGate';
 import { readPaymentRequest, type Sep7Outcome } from '@/lib/sep7';
@@ -306,6 +321,8 @@ import { EVM_ERR } from '@/constants/evmDapp';
 import { rampSessionProblem, rampWalletNetwork, type RampMarket, type RampOrder, type RampQuote, type RampSession, type RampTokenPage } from '@/lib/p2pRamp';
 import { RAMP_NATIVE_TOKEN, RAMP_SESSIONS_PAGE, RAMP_TOKENS_PAGE, type RampSide } from '@/constants/ramp';
 import { useQrCharge } from '@/state/useQrCharge';
+import { usePendingSwaps } from '@/state/usePendingSwaps';
+import { pendingCrossChainSwap, pendingSwapSettled, pendingUsdt0Transfer } from '@/lib/pendingSwaps';
 import { useTransferAccount } from '@/state/useTransferAccount';
 import {
   configureTelemetry,
@@ -504,6 +521,7 @@ const ACCENT = '#ffffff';
  *  consumer see a "changed" value and re-render forever. */
 const EMPTY_PRICES: Record<string, PriceInfo> = {};
 const EMPTY_HISTORY: HistoryOp[] = [];
+const EMPTY_ACTIVITY: ActivityEntry[] = [];
 
 /** Read a SEP-7 `web+stellar:` link from the current URL (?uri=, ?sep7=, or hash). */
 function readIncomingSep7(): string | null {
@@ -768,6 +786,79 @@ export function useWalletStore() {
   const [busy, setBusy] = useState(false);
   const history = useQueryValue<HistoryOp[]>(historyK) ?? EMPTY_HISTORY;
   const [historyLoading, setHistoryLoading] = useState(false);
+  /**
+   * What the wallet did off Stellar's history (lib/activityJournal.ts): its own record, per wallet
+   * and mode, and the account's cross-chain swaps as the gateway reports them (its own key only).
+   * `activity` is what the Activity list shows: both beside Horizon's rows.
+   */
+  const journal = useActivityJournal(meta?.id ?? null, networkEnv(network) === 'dev' ? 'testnet' : 'mainnet');
+  const recordActivity = journal.record;
+  const gatewaySwaps = useQueryValue<ActivityEntry[]>(crossChainActivityKey(scope.net, scope.pub)) ?? EMPTY_ACTIVITY;
+  const activity = useMemo(
+    () => mergeActivity(history, withGatewaySwaps(journal.entries, gatewaySwaps)),
+    [history, journal.entries, gatewaySwaps],
+  );
+  /** A transaction on its own network's explorer, the one the success screen links. */
+  const explorerFor = useCallback(
+    (id: NetworkId, hash: string): string | null => {
+      if (id === 'stellar') return explorerTxUrl(network, hash) || null;
+      const net: ChainNet = networkEnv(network) === 'dev' ? 'testnet' : 'mainnet';
+      if (id === 'solana' || id === 'monad') return (net === 'testnet' ? CHAIN_TESTNET_EXPLORER_TX : CHAIN_EXPLORER_TX)[id](hash);
+      const tpl = networkDefOn(id, net)?.explorerTx;
+      return tpl ? tpl.replace('{tx}', hash) : null;
+    },
+    [network],
+  );
+  /**
+   * A swap the wallet just funded, for the Activity list: `network` is where it signed (`hash`),
+   * `toNetwork` where the output lands. The output is the quote's estimate unless `exact` (a
+   * bridge that says what it delivers); a cross-chain swap's status and final amount come from the
+   * gateway when the account has its own key.
+   */
+  const recordSwap = useCallback(
+    (
+      network: NetworkId,
+      hash: string | null | undefined,
+      p: { fromCode: string; fromAmount: string; code: string; amount: string; toNetwork: NetworkId; swapId?: string; exact?: boolean },
+    ) => {
+      if (!hash) return;
+      recordActivity({
+        id: activityId(network, hash),
+        kind: 'swap',
+        createdAt: new Date().toISOString(),
+        network,
+        hash,
+        explorer: explorerFor(network, hash),
+        code: p.code,
+        amount: p.amount,
+        estimated: !p.exact,
+        fromCode: p.fromCode,
+        fromAmount: p.fromAmount,
+        fromNetwork: network,
+        toNetwork: p.toNetwork,
+        counterparty: null,
+        swapId: p.swapId,
+      });
+    },
+    [recordActivity, explorerFor],
+  );
+  /** A send on a network other than Stellar, for the Activity list. */
+  const recordSend = useCallback(
+    (network: NetworkId, hash: string, code: string, amount: string, to: string) => {
+      recordActivity({
+        id: activityId(network, hash),
+        kind: 'sent',
+        createdAt: new Date().toISOString(),
+        network,
+        hash,
+        explorer: explorerFor(network, hash),
+        code,
+        amount,
+        counterparty: to,
+      });
+    },
+    [recordActivity, explorerFor],
+  );
   const [receivers, setReceivers] = useState<Receiver[]>([]);
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
 
@@ -785,6 +876,25 @@ export function useWalletStore() {
   const loadHistory = useCallback(async (force = false) => {
     if (!meta) return;
     setHistoryLoading(true);
+    // The account's cross-chain swaps, beside Horizon's rows: their status and what arrived. Only
+    // an account's own key lists them (the shared public key is every anonymous wallet at once),
+    // and only on mainnet, the one mode that swaps across networks. Best-effort: the list shows
+    // the wallet's own record without it.
+    const own = networkEnv(network) === 'prod' ? (cosmosPay?.keys.prod ?? null) : null;
+    if (own) {
+      void run(
+        {
+          key: crossChainActivityKey(networkId, meta.publicKey),
+          fetcher: async () =>
+            (await cpListCrossChainSwaps(own, CROSS_CHAIN_ACTIVITY_TAKE)).data
+              .map((s) => crossChainSwapEntry(s, explorerFor))
+              .filter((e): e is ActivityEntry => e !== null),
+          ttl: TTL.history,
+          retry: 1,
+        },
+        force,
+      ).catch(() => {});
+    }
     try {
       await run(
         {
@@ -799,7 +909,7 @@ export function useWalletStore() {
       setHistoryLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta, network, networkId]);
+  }, [meta, network, networkId, cosmosPay, explorerFor]);
   const {
     theme,
     themePref,
@@ -2797,6 +2907,76 @@ export function useWalletStore() {
   );
 
   /**
+   * One swap on Stellar's market, from build to ledger: the gateway builds the envelope, the guard
+   * holds it to what the screen showed, the key signs, the gateway relays it. The swap screen and
+   * leg 1 of the USDT0 relay both go through here, so both are bounded by the same checks. Throws
+   * on anything the guard refuses; a submit the network refused comes back as `submitted: false`.
+   */
+  const swapOnStellar = useCallback(
+    async (apiKey: string, epoch: number, amount: string, from: SwapAsset, to: SwapAsset, quote: SwapQuote, slippageBps: number) => {
+      if (!session) throw new Error(t('swap.failed'));
+      const swap = await cpCreateSwap(apiKey, {
+        amount,
+        sourceAssetCode: from.code,
+        sourceAssetIssuer: from.issuer ?? undefined,
+        destAssetCode: to.code,
+        destAssetIssuer: to.issuer ?? undefined,
+        source: session.publicKey,
+        slippageBps,
+      });
+      // The gateway builds this envelope; we sign it. Verify it actually does what
+      // was just confirmed — source, destination, operation set, fee, what leaves
+      // and what must come back — before handing over a signature. Throws (caught
+      // below) on anything unexpected.
+      //
+      // BOTH bounds come from the user's side of the screen: `amount` is what they
+      // typed and `quote.destination.minimum` is the "minimum received" line the
+      // quote card rendered. Neither may come from `swap` — that is the same
+      // response that carried the XDR, and bounding a gateway's envelope with the
+      // gateway's own numbers checks nothing at all. An earlier version used
+      // `swap.sendAmount` and `swap.destEstimated`, so a gateway answering
+      // `sendAmount: "1000"` to a 10-unit request simply raised its own ceiling.
+      // The gateway DOES charge its fee as a separate `payment` to
+      // `quote.fee.wallet` — verified against a real envelope: op[0] pays the
+      // commission, op[1] is the path payment back to us. So `payment` is in
+      // ALLOWED_OPS.swap and that address is named here, which is what the note
+      // that used to sit on `destinations: 'self'` asked for before widening it.
+      //
+      // Both halves come from the QUOTE CARD the user just read — `fee.amount`,
+      // `fee.asset`, `fee.wallet` — never from `swap`, which is the same response
+      // that carried the XDR. `commission` is what bounds the slice that may leave
+      // for the gateway; `maxSend` still bounds the total, and the two together are
+      // what make allowing a third-party payment here safe at all.
+      const commission = quote.fee?.wallet
+        ? {
+            amount: quote.fee.amount,
+            // Normalized, because the gateway says `"native"` where the decoder
+            // says `"XLM"` — an unmapped bound matches nothing and would refuse
+            // every XLM commission as the wrong asset.
+            asset: assetRefFromGateway(quote.fee.asset, quote.fee.issuer),
+            wallet: quote.fee.wallet,
+          }
+        : null;
+      assertSafeToSign(network, swap.xdr, {
+        signer: session.publicKey,
+        intent: 'swap',
+        // Self plus the quoted commission wallet, and nothing else. The guard
+        // independently refuses any non-self destination that is not
+        // `commission.wallet`, so this list cannot widen anything on its own.
+        destinations: commission ? [session.publicKey, commission.wallet] : 'self',
+        commission,
+        maxSend: { amount, asset: { code: from.code, issuer: from.issuer } },
+        minReceive: { amount: quote.destination.minimum, asset: { code: to.code, issuer: to.issuer } },
+      });
+      guardSession(epoch);
+      const signedXdr = await signEnvelope(swap.xdr);
+      const res = await cpSubmitSwap(apiKey, swap.id, signedXdr);
+      return { swap, res };
+    },
+    [session, network, guardSession, signEnvelope, t],
+  );
+
+  /**
    * Full swap flow: create (server builds the XDR) -> sign locally -> submit
    * (server sends it to Horizon). Lands on the success screen either way.
    */
@@ -2814,62 +2994,7 @@ export function useWalletStore() {
         if (!okSig) return;
         setBusy(true);
         try {
-          const swap = await cpCreateSwap(apiKey, {
-            amount,
-            sourceAssetCode: from.code,
-            sourceAssetIssuer: from.issuer ?? undefined,
-            destAssetCode: to.code,
-            destAssetIssuer: to.issuer ?? undefined,
-            source: session.publicKey,
-            slippageBps,
-          });
-          // The gateway builds this envelope; we sign it. Verify it actually does what
-          // was just confirmed — source, destination, operation set, fee, what leaves
-          // and what must come back — before handing over a signature. Throws (caught
-          // below) on anything unexpected.
-          //
-          // BOTH bounds come from the user's side of the screen: `amount` is what they
-          // typed and `quote.destination.minimum` is the "minimum received" line the
-          // quote card rendered. Neither may come from `swap` — that is the same
-          // response that carried the XDR, and bounding a gateway's envelope with the
-          // gateway's own numbers checks nothing at all. An earlier version used
-          // `swap.sendAmount` and `swap.destEstimated`, so a gateway answering
-          // `sendAmount: "1000"` to a 10-unit request simply raised its own ceiling.
-          // The gateway DOES charge its fee as a separate `payment` to
-          // `quote.fee.wallet` — verified against a real envelope: op[0] pays the
-          // commission, op[1] is the path payment back to us. So `payment` is in
-          // ALLOWED_OPS.swap and that address is named here, which is what the note
-          // that used to sit on `destinations: 'self'` asked for before widening it.
-          //
-          // Both halves come from the QUOTE CARD the user just read — `fee.amount`,
-          // `fee.asset`, `fee.wallet` — never from `swap`, which is the same response
-          // that carried the XDR. `commission` is what bounds the slice that may leave
-          // for the gateway; `maxSend` still bounds the total, and the two together are
-          // what make allowing a third-party payment here safe at all.
-          const commission = quote.fee?.wallet
-            ? {
-                amount: quote.fee.amount,
-                // Normalized, because the gateway says `"native"` where the decoder
-                // says `"XLM"` — an unmapped bound matches nothing and would refuse
-                // every XLM commission as the wrong asset.
-                asset: assetRefFromGateway(quote.fee.asset, quote.fee.issuer),
-                wallet: quote.fee.wallet,
-              }
-            : null;
-          assertSafeToSign(network, swap.xdr, {
-            signer: session.publicKey,
-            intent: 'swap',
-            // Self plus the quoted commission wallet, and nothing else. The guard
-            // independently refuses any non-self destination that is not
-            // `commission.wallet`, so this list cannot widen anything on its own.
-            destinations: commission ? [session.publicKey, commission.wallet] : 'self',
-            commission,
-            maxSend: { amount, asset: { code: from.code, issuer: from.issuer } },
-            minReceive: { amount: quote.destination.minimum, asset: { code: to.code, issuer: to.issuer } },
-          });
-          guardSession(epoch);
-          const signedXdr = await signEnvelope(swap.xdr);
-          const res = await cpSubmitSwap(apiKey, swap.id, signedXdr);
+          const { swap, res } = await swapOnStellar(apiKey, epoch, amount, from, to, quote, slippageBps);
           if (res.submitted) {
             report(EVENT.swapSubmitted, {
               category: 'transaction',
@@ -2925,8 +3050,25 @@ export function useWalletStore() {
         }
       });
     },
-    [session, cosmosPay, network, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, flash, num],
+    [session, cosmosPay, network, requestSignature, refresh, exclusive, guardSession, swapOnStellar, t, flash, num],
   );
+
+  /**
+   * The swaps on their way to another network (`state/usePendingSwaps.ts`, rules in
+   * `lib/pendingSwaps.ts`): every flow below that funds a cross-chain swap or a USDT0 transfer
+   * records it, and Home shows its amount as pending on the destination asset until the gateway
+   * says it arrived, went back or failed. Both routes settle on the main networks only.
+   */
+  const settledSwapReadRef = useRef<() => Promise<void>>(async () => {});
+  const reloadAfterSwap = useCallback(() => settledSwapReadRef.current(), []);
+  const sharedMainKey = useCallback(async (): Promise<string | null> => cachedPublicKey('prod') ?? ((await warmPublicKey('prod')) || null), []);
+  const { pendingSwaps, addPendingSwap } = usePendingSwaps({
+    walletId: activeWalletId,
+    active: !!session && networkEnv(network) === 'prod',
+    accountKey: cosmosPay?.keys.prod ?? null,
+    sharedKey: sharedMainKey,
+    reloadBalances: reloadAfterSwap,
+  });
 
   /* ------------------------- cross-chain swaps --------------------- */
   // One direction, by design: this wallet signs on Stellar only, so it sells from its
@@ -3027,7 +3169,17 @@ export function useWalletStore() {
             asset: toPaymentAsset({ code: from.code, issuer: from.issuer }),
           });
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          recordSwap('stellar', hash, {
+            fromCode: from.code,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: target,
+            swapId: swap.id,
+          });
+          // On its way: Home shows the output as pending on the destination until it settles.
+          addPendingSwap(pendingCrossChainSwap(swap, { chain: target, symbol: dest.symbol, contract: dest.contract }, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: quote.destination.asset, chain: target, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -3054,7 +3206,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, t, num],
+    [session, network, openAccessKey, crossChainInput, requestSignature, refresh, exclusive, guardSession, recordSwap, addPendingSwap, t, num],
   );
 
   /* --------------------- USDT0 through the bridge --------------------- */
@@ -3127,6 +3279,18 @@ export function useWalletStore() {
           const signedXdr = await signEnvelope(transfer.xdr);
           const res = await cpSubmitUsdt0Transfer(apiKey, transfer.id, signedXdr, transfer.publicToken);
           if (!res.submitted) throw new Error(res.reason || t('usdt0.failed'));
+          recordSwap('stellar', res.txHash, {
+            fromCode: 'USDT0',
+            fromAmount: res.transfer.amountSent,
+            code: quote.receives,
+            amount: res.transfer.amountReceived,
+            toNetwork: chain,
+            exact: true,
+          });
+          // On the ledger, delivered in about half an hour: pending on the destination until then.
+          if (!pendingSwapSettled('usdt0', res.status)) {
+            addPendingSwap(pendingUsdt0Transfer({ id: transfer.id, amountReceived: res.transfer.amountReceived, publicToken: transfer.publicToken }, chain, quote.receives, Date.now()));
+          }
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: 'USDT0', to: quote.receives, chain, amount: sent, received: res.transfer.amountReceived, txHash: res.txHash ?? undefined, crossChain: true },
@@ -3154,7 +3318,512 @@ export function useWalletStore() {
         }
       });
     },
-    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, t, num],
+    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, refresh, exclusive, guardSession, signEnvelope, recordSwap, addPendingSwap, t, num],
+  );
+
+  /* ----------------- USDC through Circle's protocol ----------------- */
+  // Stellar's USDC to USDC on a network in `CCTP_ROUTES` (lib/cctp.ts): burned on Stellar, minted
+  // on the destination by Circle's forwarding service, its fee out of what is minted. No market and
+  // no slippage, so the swap screen asks it beside the cross-chain route and takes whichever
+  // delivers more. The gateway builds ONE Soroban transaction; the guard's `cctp` template matches
+  // every authorization in it against the quote. It always mints at this wallet's own address.
+
+  /** Price sending `amount` of Stellar's USDC to `chain`; null where no pinned route reaches. */
+  const quoteCctp = useCallback(
+    async (amount: string, chain: NetworkId): Promise<CctpQuote | null> => {
+      const apiKey = openAccessKey();
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!apiKey || testMode || !route || !recipient) return null;
+      // With the recipient, the gateway knows whether a Solana token account has to be opened.
+      const q = await cpQuoteCctp(apiKey, { to: chain, amount, recipient });
+      // A quote for another domain than the pinned route's is not a quote of this transfer.
+      return q.domain === route.domain ? q : null;
+    },
+    [openAccessKey, addressOnNetwork, testMode],
+  );
+
+  /**
+   * The bridge leg itself: build the transfer for `amount`, hold it to the template with the bounds
+   * the caller confirmed, sign it and relay it. Throws on anything short of the burn on the ledger.
+   */
+  const usdcBridgeOut = useCallback(
+    async (
+      apiKey: string,
+      epoch: number,
+      amount: string,
+      chain: NetworkId,
+      quote: CctpQuote,
+      bounds: { maxCommission: string; maxFee: string; minReceive: string },
+      after?: RouteAfter,
+    ): Promise<{ hash: string; recipient: string }> => {
+      if (!session) throw new Error(t('cctp.failed'));
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[chain].name }));
+      if (!route || route.domain !== quote.domain) throw new Error(t('cctp.failed'));
+      const mintRecipient = cctpMintRecipient(route, recipient);
+      if (!mintRecipient) throw new Error(t('cctp.failed'));
+      const transfer = await cpCreateCctpTransfer(apiKey, {
+        source: session.publicKey,
+        to: chain,
+        recipient,
+        amount,
+        maxFee: bounds.maxFee,
+        ...(after ? { routeAfter: after } : {}),
+      });
+      // Whether the forwarder also opens our Solana token account is the one thing taken from the
+      // reply: either way the hook's bytes are the wallet's own and name only our key, and what it
+      // costs is still held to the fee ceiling and the floor below.
+      const hook = cctpHook(route, recipient, transfer.recipientSetup);
+      if (!hook) throw new Error(t('cctp.failed'));
+      // Every bound is the caller's: what was typed or credited, the quote the person confirmed,
+      // the route picked, this wallet's own address. Never from `transfer`, the reply with the XDR.
+      assertSafeToSign(network, transfer.xdr, {
+        signer: session.publicKey,
+        intent: 'cctp',
+        destinations: 'self',
+        maxSend: amount,
+        maxCommission: bounds.maxCommission,
+        maxFee: bounds.maxFee,
+        minReceive: bounds.minReceive,
+        domain: route.domain,
+        mintRecipient,
+        hook,
+      });
+      guardSession(epoch);
+      const signedXdr = await signEnvelope(transfer.xdr);
+      const res = await cpSubmitCctpTransfer(apiKey, signedXdr, transfer.submitToken);
+      // PENDING: in the network, not yet final when the gateway stopped waiting — the burn is out
+      // of our hands, so it is reported as sent, with its hash to follow it by.
+      if (res.status !== 'SUCCESS' && res.status !== 'PENDING') throw new Error(res.error || t('cctp.failed'));
+      return { hash: res.hash, recipient };
+    },
+    [session, network, addressOnNetwork, guardSession, signEnvelope, t],
+  );
+
+  /** Build, check, sign and relay the transfer the screen quoted. Lands on the success screen. */
+  const submitCctp = useCallback(
+    async (amount: string, chain: NetworkId, quote: CctpQuote) => {
+      if (!session || testMode) return;
+      const apiKey = openAccessKey();
+      if (!apiKey) return;
+      await exclusive.run('swap', async () => {
+        const epoch = sessionEpochRef.current;
+        const okSig = await requestSignature({
+          title: t('cctp.confirmTitle'),
+          message: t('cctp.confirmMsg', { amount: num.decimal(amount), dest: num.decimal(quote.amountReceived), network: NETWORKS[chain].name }),
+        });
+        if (!okSig) return;
+        setBusy(true);
+        try {
+          const { hash, recipient } = await usdcBridgeOut(apiKey, epoch, amount, chain, quote, {
+            maxCommission: quote.feeAmount,
+            maxFee: quote.maxFee,
+            minReceive: quote.amountReceived,
+          });
+          recordSwap('stellar', hash, { fromCode: 'USDC', fromAmount: amount, code: 'USDC', amount: quote.amountReceived, toNetwork: chain });
+          report(EVENT.swapSubmitted, {
+            category: 'transaction',
+            props: { from: 'USDC', to: 'USDC', chain, amount, received: quote.amountReceived, txHash: hash, crossChain: true },
+          });
+          setSuccessInfo({
+            kind: 'ok',
+            title: t('cctp.success'),
+            msg: t('cctp.successMsg', { network: NETWORKS[chain].name }),
+            rows: [
+              { label: t('usdt0.sent'), val: `${num.decimal(amount)} USDC` },
+              { label: t('usdt0.receives'), val: `${num.decimal(quote.amountReceived)} USDC` },
+              { label: t('xswap.to'), val: `${recipient.slice(0, 6)}…${recipient.slice(-6)}` },
+            ],
+            hash,
+          });
+          setScreen('success');
+        } catch (e) {
+          reportError(EVENT.swapFailed, e, { from: 'USDC', to: 'USDC', amount, chain, crossChain: true });
+          setSuccessInfo({ kind: 'err', title: t('cctp.failed'), msg: (e as Error).message, rows: [] });
+          setScreen('success');
+        } finally {
+          setBusy(false);
+          refreshAfterOperation();
+        }
+      });
+    },
+    [session, testMode, openAccessKey, requestSignature, exclusive, usdcBridgeOut, refreshAfterOperation, recordSwap, t, num],
+  );
+
+  /**
+   * Any other Stellar asset to USDC elsewhere: Stellar's market to USDC, then the bridge for that
+   * USDC (lib/cctp.ts `DexCctpQuote`). Null where no pinned route reaches or a leg does not quote.
+   */
+  const quoteViaUsdcBridge = useCallback(
+    async (amount: string, from: SwapAsset, chain: NetworkId, slippageBps: number = DEFAULT_SLIPPAGE_BPS): Promise<DexCctpQuote | null> => {
+      const apiKey = openAccessKey();
+      const route = CCTP_ROUTES.find((r) => r.chain === chain);
+      const recipient = addressOnNetwork(chain);
+      if (!apiKey || testMode || !route || !recipient) return null;
+      const toUsdc = await cpQuoteSwap(apiKey, {
+        amount,
+        sourceAssetCode: from.code,
+        sourceAssetIssuer: from.issuer ?? undefined,
+        destAssetCode: USDC_STELLAR.code,
+        destAssetIssuer: USDC_STELLAR.issuer,
+        slippageBps,
+      });
+      // The route's commission is leg 1's: the bridge after it is priced, and later built, without one.
+      const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: toUsdc.destination.estimated, recipient, routeLeg: true });
+      if (bridge.domain !== route.domain) return null;
+      const minimum = dexCctpMinimum(toUsdc.destination.estimated, toUsdc.destination.minimum, bridge.amountReceived);
+      return minimum ? { toUsdc, bridge, amount: bridge.amountReceived, minimum } : null;
+    },
+    [openAccessKey, addressOnNetwork, testMode],
+  );
+
+  /**
+   * Both legs under one confirmation. Leg 2 bridges what leg 1 actually credited, re-quoted and
+   * held to the commission rate and the floor the person confirmed; a failure after leg 1 leaves
+   * the USDC in the account, and the screen says so.
+   */
+  const submitViaUsdcBridge = useCallback(
+    async (amount: string, from: SwapAsset, chain: NetworkId, quote: DexCctpQuote, slippageBps: number = DEFAULT_SLIPPAGE_BPS) => {
+      if (!session || testMode) return;
+      const apiKey = openAccessKey();
+      if (!apiKey) return;
+      await exclusive.run('swap', async () => {
+        const epoch = sessionEpochRef.current;
+        const okSig = await requestSignature({
+          title: t('confirmSig.swapTitle'),
+          message: t('xswap.usdcConfirmMsg', { amount: num.decimal(amount), code: from.code, dest: num.decimal(quote.amount), chain: NETWORKS[chain].name }),
+        });
+        if (!okSig) return;
+        setBusy(true);
+        // Set once leg 1 is on the ledger: from then on the money is USDC in this account.
+        let swapped: string | null = null;
+        try {
+          const line = (st: Awaited<ReturnType<typeof getAccountState>>) =>
+            st.balances.find((b) => !b.isNative && b.code === USDC_STELLAR.code && b.issuer === USDC_STELLAR.issuer) ?? null;
+          const before = await getAccountState(network, session.publicKey);
+          if (!line(before)) {
+            guardSession(epoch);
+            await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code: USDC_STELLAR.code, issuer: USDC_STELLAR.issuer });
+          }
+          const { swap: leg1, res } = await swapOnStellar(apiKey, epoch, amount, from, USDC_STELLAR, quote.toUsdc, slippageBps);
+          if (!res.submitted) throw new Error(res.reason || (res.resultCodes ? JSON.stringify(res.resultCodes) : t('swap.failed')));
+          swapped = quote.toUsdc.destination.minimum;
+          // Horizon can show the credit a moment after the gateway answers, so it is read again.
+          let usdc: string | null = null;
+          for (let i = 0; i < RELAY_BALANCE_READS && !usdc; i += 1) {
+            if (i) await new Promise((r) => setTimeout(r, RELAY_BALANCE_READ_MS));
+            const after = await getAccountState(network, session.publicKey);
+            usdc = creditedUsdt0(line(before)?.balance ?? null, line(after)?.balance ?? null, quote.toUsdc.destination.estimated);
+          }
+          if (!usdc) throw new Error(t('cctp.failed'));
+          swapped = usdc;
+
+          // Leg 2, priced for what leg 1 credited and held to what the person confirmed.
+          const recipient = addressOnNetwork(chain);
+          if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[chain].name }));
+          const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: usdc, recipient, routeLeg: true });
+          if (!cctpRequoteHonours(quote.bridge, quote.minimum, bridge)) throw new Error(t('xswap.relayPriceMoved'));
+          // Leg 1 paid the route's commission, so the bridge is built after it with none, and the
+          // guard holds the envelope to that: a commission in it is refused, never signed.
+          const { hash } = await usdcBridgeOut(
+            apiKey,
+            epoch,
+            usdc,
+            chain,
+            bridge,
+            { maxCommission: '0', maxFee: bridge.maxFee, minReceive: quote.minimum },
+            routeAfter('swap', leg1),
+          );
+          // Leg 1 is Stellar's own history (the market's row); this is the bridge leg.
+          recordSwap('stellar', hash, { fromCode: 'USDC', fromAmount: usdc, code: 'USDC', amount: bridge.amountReceived, toNetwork: chain });
+          report(EVENT.swapSubmitted, {
+            category: 'transaction',
+            props: { from: from.code, to: 'USDC', chain, amount, received: bridge.amountReceived, txHash: hash, crossChain: true, relay: 'usdc' },
+          });
+          setSuccessInfo({
+            kind: 'ok',
+            title: t('xswap.success'),
+            msg: t('xswap.relaySuccessMsg', { chain: NETWORKS[chain].name }),
+            rows: [
+              { label: t('swap.pay'), val: `${num.decimal(amount)} ${from.code}` },
+              { label: t('swap.receiveEst'), val: `${num.decimal(bridge.amountReceived)} USDC` },
+              { label: t('xswap.to'), val: `${recipient.slice(0, 6)}…${recipient.slice(-6)}` },
+            ],
+            hash,
+          });
+          setScreen('success');
+        } catch (e) {
+          reportError(EVENT.swapFailed, e, { from: from.code, to: 'USDC', amount, crossChain: true, relay: 'usdc', stranded: !!swapped });
+          const reason = (e as Error).message;
+          setSuccessInfo({
+            kind: 'err',
+            title: t('swap.failed'),
+            msg: swapped ? t('xswap.usdcStranded', { code: from.code, amount: num.decimal(swapped), reason }) : reason,
+            rows: [],
+          });
+          setScreen('success');
+        } finally {
+          setBusy(false);
+          refreshAfterOperation();
+        }
+      });
+    },
+    [session, testMode, network, openAccessKey, addressOnNetwork, requestSignature, exclusive, guardSession, swapOnStellar, usdcBridgeOut, refreshAfterOperation, recordSwap, t, num],
+  );
+
+  /* ------------- out of Stellar through the USDT0 relay ------------- */
+  // Only when the cross-chain route refuses a Stellar origin (the swap screen asks it first, every
+  // time): Stellar's market to USDT0, the bridge to an EVM network in `USDT0_RELAYS`, the
+  // cross-chain route from there (lib/usdt0Relay.ts). Both Stellar transactions are signed here
+  // under one confirmation; the bridge pays the deposit address of leg 3 directly, so nothing is
+  // signed on the EVM side. Mainnet only, like both routes it joins.
+
+  /**
+   * The relay's quote: leg 1 on Stellar's market, the bridge for what it delivers, leg 3 from the
+   * relay for what arrives. The first relay whose legs all quote wins; null when none does, and the
+   * screen then shows the direct route's own refusal.
+   */
+  const quoteViaUsdt0 = useCallback(
+    async (amount: string, from: SwapAsset, target: NetworkId, dest: CrossChainAsset, slippageBps: number = CROSS_CHAIN_SLIPPAGE_BPS): Promise<RelayQuote | null> => {
+      const apiKey = openAccessKey();
+      const recipient = target === 'stellar' ? null : addressOnNetwork(target);
+      if (!apiKey || testMode || !recipient) return null;
+      try {
+        const paysUsdt0 = from.code === USDT0_STELLAR.code && from.issuer === USDT0_STELLAR.issuer;
+        const toUsdt0 = paysUsdt0
+          ? null
+          : await cpQuoteSwap(apiKey, {
+              amount,
+              sourceAssetCode: from.code,
+              sourceAssetIssuer: from.issuer ?? undefined,
+              destAssetCode: USDT0_STELLAR.code,
+              destAssetIssuer: USDT0_STELLAR.issuer,
+              slippageBps,
+            });
+        const sent = bridgedAmount(toUsdt0 ? toUsdt0.destination.estimated : amount);
+        if (!sent) return null;
+        for (const relay of relayCandidates(target, usdt0Routes)) {
+          const refundTo = addressOnNetwork(relay.chain);
+          if (!refundTo) continue;
+          try {
+            // One commission for the whole route (lib/usdt0Relay.ts `relayFreeLegs`).
+            const direct = landsDirectly(relay, { chain: target, contract: dest.contract });
+            const free = relayFreeLegs(!!toUsdt0, !direct);
+            const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent, ...(free.bridge ? { routeLeg: true } : {}) });
+            if (bridge.eid !== relay.eid) continue;
+            const last = direct
+              ? null
+              : await cpQuoteCrossChainSwap(apiKey, {
+                  originChain: relay.chain,
+                  originAsset: relay.token,
+                  destinationChain: target,
+                  destinationAsset: dest.contract ?? dest.symbol,
+                  amount: bridge.amountReceived,
+                  recipient,
+                  refundTo,
+                  slippageBps,
+                  ...(free.last ? { routeLeg: true } : {}),
+                });
+            const minimum = relayMinimum({ toUsdt0, bridge, last });
+            if (!minimum) continue;
+            return { relay, toUsdt0, bridge, last, amount: last ? last.destination.amount : bridge.amountReceived, minimum };
+          } catch {
+            /* The next relay, if there is one. */
+          }
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    [openAccessKey, addressOnNetwork, testMode, usdt0Routes],
+  );
+
+  /**
+   * Run the three legs the screen quoted. Leg 1 swaps on Stellar's market (adding the USDT0
+   * trustline first when the account has none), and what it actually credited is what leg 2
+   * bridges, re-quoted and held to the commission rate and XLM ceiling the person saw. Leg 3 is
+   * opened before leg 2 is signed, because its deposit address is where the bridge pays, and it is
+   * checked like every cross-chain swap here: the output to OUR address on the target network, the
+   * refund to OUR address on the relay, the amount the bridge delivers, and an estimate no lower
+   * than the minimum confirmed. A failure after leg 1 leaves USDT0 in this account, and says so.
+   */
+  const submitViaUsdt0 = useCallback(
+    async (amount: string, from: SwapAsset, target: NetworkId, dest: CrossChainAsset, quote: RelayQuote, slippageBps: number = CROSS_CHAIN_SLIPPAGE_BPS) => {
+      if (!session || testMode) return;
+      const apiKey = openAccessKey();
+      if (!apiKey) return;
+      await exclusive.run('swap', async () => {
+        const epoch = sessionEpochRef.current;
+        const destCode = quote.last?.destination.asset ?? dest.symbol;
+        const okSig = await requestSignature({
+          title: t('confirmSig.swapTitle'),
+          message: t('xswap.relayConfirmMsg', { amount: num.decimal(amount), code: from.code, dest: num.decimal(quote.amount), destCode, chain: NETWORKS[target].name }),
+        });
+        if (!okSig) return;
+        setBusy(true);
+        // Set once leg 1 is on the ledger: from then on the money is USDT0 in this account.
+        let swapped: string | null = null;
+        try {
+          const { relay } = quote;
+          const route = usdt0Routes?.find((r) => r.chain === relay.chain);
+          if (!route || route.eid !== relay.eid || quote.bridge.eid !== relay.eid) throw new Error(t('usdt0.failed'));
+          const recipient = addressOnNetwork(target);
+          const refundTo = addressOnNetwork(relay.chain);
+          if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[target].name }));
+          if (!refundTo) throw new Error(t('xswap.noAddress', { chain: NETWORKS[relay.chain].name }));
+
+          // Leg 1: Stellar's market to USDT0. When it runs, it pays the route's commission.
+          let usdt0 = amount;
+          let leg1: { id: string; publicToken?: string } | null = null;
+          const free = relayFreeLegs(!!quote.toUsdt0, !!quote.last);
+          if (quote.toUsdt0) {
+            const line = (st: Awaited<ReturnType<typeof getAccountState>>) =>
+              st.balances.find((b) => !b.isNative && b.code === USDT0_STELLAR.code && b.issuer === USDT0_STELLAR.issuer) ?? null;
+            const before = await getAccountState(network, session.publicKey);
+            if (!line(before)) {
+              guardSession(epoch);
+              await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code: USDT0_STELLAR.code, issuer: USDT0_STELLAR.issuer });
+            }
+            const { swap, res } = await swapOnStellar(apiKey, epoch, amount, from, USDT0_STELLAR, quote.toUsdt0, slippageBps);
+            if (!res.submitted) throw new Error(res.reason || (res.resultCodes ? JSON.stringify(res.resultCodes) : t('swap.failed')));
+            leg1 = swap;
+            // On the ledger now: whatever fails from here leaves USDT0 here, at least leg 1's floor.
+            swapped = quote.toUsdt0.destination.minimum;
+            // Horizon can show the credit a moment after the gateway answers, so it is read again.
+            let got: string | null = null;
+            for (let i = 0; i < RELAY_BALANCE_READS && !got; i += 1) {
+              if (i) await new Promise((r) => setTimeout(r, RELAY_BALANCE_READ_MS));
+              const after = await getAccountState(network, session.publicKey);
+              got = creditedUsdt0(line(before)?.balance ?? null, line(after)?.balance ?? null, quote.toUsdt0.destination.estimated);
+            }
+            if (!got) throw new Error(t('usdt0.failed'));
+            swapped = got;
+            usdt0 = got;
+          }
+
+          // Leg 2's price, for what leg 1 actually credited.
+          const sent = bridgedAmount(usdt0);
+          if (!sent) throw new Error(t('usdt0.failed'));
+          const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent, source: session.publicKey, ...(free.bridge ? { routeLeg: true } : {}) });
+          if (bridge.eid !== relay.eid || !bridgeQuoteHonours(sent, quote.bridge.feeBps, bridge)) throw new Error(t('xswap.mismatch'));
+
+          // Leg 3, opened first: its deposit address is where the bridge pays. With no leg 3 the
+          // bridge lands on this wallet's own address on the relay.
+          let payTo = refundTo;
+          let lastLeg: string | undefined;
+          let leg3: { id: string; publicToken?: string } | null = null;
+          let leg3Swap: Parameters<typeof pendingCrossChainSwap>[0] | null = null;
+          if (quote.last) {
+            const swap = await cpCreateCrossChainSwap(apiKey, {
+              originChain: relay.chain,
+              originAsset: relay.token,
+              destinationChain: target,
+              destinationAsset: dest.contract ?? dest.symbol,
+              amount: bridge.amountReceived,
+              recipient,
+              refundTo,
+              slippageBps,
+              ...(free.last && leg1 ? { routeAfter: routeAfter('swap', leg1) } : {}),
+            });
+            if (
+              !sameNetworkAddress(target, swap.recipient, recipient) ||
+              !sameNetworkAddress(relay.chain, swap.refundTo, refundTo) ||
+              swap.originChain !== relay.chain ||
+              swap.destinationChain !== target ||
+              !sameDecimal(swap.amountIn, bridge.amountReceived) ||
+              !evmAddressToBytes32(swap.depositAddress) ||
+              swap.depositMemo
+            ) {
+              throw new Error(t('xswap.mismatch'));
+            }
+            if (!atLeast(swap.amountOutEstimated, quote.minimum)) throw new Error(t('xswap.relayPriceMoved'));
+            payTo = swap.depositAddress;
+            lastLeg = swap.id;
+            leg3 = swap;
+            leg3Swap = swap;
+          }
+
+          // The leg that paid the route's commission: leg 1, else leg 3 (paying from USDT0 already
+          // here, the bridge continues the cross-chain swap whose deposit it pays).
+          const bridgeAfter = !free.bridge ? null : leg1 ? routeAfter('swap', leg1) : leg3 ? routeAfter('cross-chain-swap', leg3) : null;
+          if (free.bridge && !bridgeAfter) throw new Error(t('usdt0.failed'));
+
+          // Leg 2: the bridge, held to the template like every USDT0 transfer, paying `payTo`.
+          const transfer = await cpCreateUsdt0Transfer(apiKey, {
+            source: session.publicKey,
+            to: relay.chain,
+            recipient: payTo,
+            amount: sent,
+            idempotencyKey: crypto.randomUUID(),
+            ...(bridgeAfter ? { routeAfter: bridgeAfter } : {}),
+          });
+          assertSafeToSign(network, transfer.xdr, {
+            signer: session.publicKey,
+            intent: 'usdt0',
+            destinations: 'self',
+            maxSend: sent,
+            minReceive: bridge.amountReceived,
+            maxNativeFee: quote.bridge.nativeFeeLimit,
+            // A bridge after a leg that paid is built with no commission, and a wrapper is refused.
+            maxCommission: free.bridge ? '0' : bridge.feeAmount,
+            dstEid: relay.eid,
+            recipient: payTo,
+          });
+          guardSession(epoch);
+          const signedXdr = await signEnvelope(transfer.xdr);
+          const res = await cpSubmitUsdt0Transfer(apiKey, transfer.id, signedXdr, transfer.publicToken);
+          if (!res.submitted) throw new Error(res.reason || t('usdt0.failed'));
+          // Leg 1 is Stellar's own history (the market's row); this is the bridge and the last leg,
+          // whose status the gateway reports under `lastLeg`.
+          recordSwap('stellar', res.txHash, {
+            fromCode: 'USDT0',
+            fromAmount: res.transfer.amountSent,
+            code: destCode,
+            amount: quote.amount,
+            toNetwork: target,
+            swapId: lastLeg,
+          });
+          // On its way: pending on the destination until the gateway says the last leg settled.
+          if (leg3Swap) addPendingSwap(pendingCrossChainSwap(leg3Swap, dest, Date.now()));
+          else if (!pendingSwapSettled('usdt0', res.status)) {
+            addPendingSwap(pendingUsdt0Transfer({ id: transfer.id, amountReceived: res.transfer.amountReceived, publicToken: transfer.publicToken }, target, destCode, Date.now()));
+          }
+          report(EVENT.swapSubmitted, {
+            category: 'transaction',
+            props: { from: from.code, to: destCode, chain: target, amount, received: quote.amount, txHash: res.txHash ?? undefined, crossChain: true, relay: relay.chain },
+          });
+          setSuccessInfo({
+            kind: 'ok',
+            title: t('xswap.success'),
+            msg: t('xswap.relaySuccessMsg', { chain: NETWORKS[target].name }),
+            rows: [
+              { label: t('swap.pay'), val: `${num.decimal(amount)} ${from.code}` },
+              { label: t('swap.receiveEst'), val: `${num.decimal(quote.amount)} ${destCode}` },
+              { label: t('xswap.to'), val: `${recipient.slice(0, 6)}…${recipient.slice(-6)}` },
+            ],
+            hash: res.txHash ?? undefined,
+          });
+          setScreen('success');
+        } catch (e) {
+          reportError(EVENT.swapFailed, e, { from: from.code, to: destCode, amount, crossChain: true, relay: quote.relay.chain, stranded: !!swapped });
+          const reason = (e as Error).message;
+          setSuccessInfo({
+            kind: 'err',
+            title: t('swap.failed'),
+            msg: swapped ? t('xswap.relayStranded', { code: from.code, amount: num.decimal(swapped), reason }) : reason,
+            rows: [],
+          });
+          setScreen('success');
+        } finally {
+          setBusy(false);
+          refreshAfterOperation();
+        }
+      });
+    },
+    [session, testMode, network, openAccessKey, addressOnNetwork, usdt0Routes, requestSignature, exclusive, guardSession, swapOnStellar, signEnvelope, recordSwap, addPendingSwap, t, num],
   );
 
   /* ------------------ paying from Solana / Monad ------------------- */
@@ -3267,18 +3936,21 @@ export function useWalletStore() {
     [session, meta, networkAddresses, addressOnNetwork, chainNet, networkId, trackedTokens],
   );
 
+  const readAfterOperation = () =>
+    Promise.allSettled([refresh(true, true), loadHistory(true), loadChainHoldings(true), loadNetworkHoldings(true)]);
   afterOperationRef.current = () => {
-    const readAll = () => {
-      void refresh(true, true);
-      void loadHistory(true);
-      void loadChainHoldings(true);
-      void loadNetworkHoldings(true);
-    };
     // Marked stale (kept on screen) before the first read lands, so a screen that mounts in
     // between reads Horizon instead of trusting a list that predates this operation.
     expire(HISTORY_PREFIX);
-    readAll();
-    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(readAll, ms);
+    void readAfterOperation();
+    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(() => void readAfterOperation(), ms);
+  };
+  // A swap on its way settled: its pending amount stops showing once this first read is in, and
+  // the later reads catch a node that lags the gateway (a refund lands on the origin network).
+  settledSwapReadRef.current = async () => {
+    expire(HISTORY_PREFIX);
+    await readAfterOperation();
+    for (const ms of AFTER_OPERATION_REREAD_MS) setTimeout(() => void readAfterOperation(), ms);
   };
 
   // A token added or removed is read (or dropped) now, not at the next poll.
@@ -3469,6 +4141,7 @@ export function useWalletStore() {
           } finally {
             secret.fill(0);
           }
+          recordSend(chain, hash, token.symbol, amount, destination);
           setSuccessInfo({
             kind: 'ok',
             title: t('chainSend.success'),
@@ -3490,7 +4163,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, chainNet, exclusive, requestSignature, chainSigner, guardSession, chainSwapMessage, loadChainHoldings, t, num],
+    [session, chainNet, exclusive, requestSignature, chainSigner, guardSession, chainSwapMessage, loadChainHoldings, recordSend, t, num],
   );
 
   /** A fresh read of one network's balances (the send form's); null when it cannot be read. */
@@ -3550,6 +4223,7 @@ export function useWalletStore() {
           } finally {
             secret.fill(0);
           }
+          recordSend(net, hash, token.symbol, amount, destination);
           setSuccessInfo({
             kind: 'ok',
             title: t('chainSend.success'),
@@ -3572,7 +4246,7 @@ export function useWalletStore() {
         }
       });
     },
-    [refreshAfterOperation, session, chainNet, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, submitChainSend, loadNetworkHoldings, t, num],
+    [refreshAfterOperation, session, chainNet, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, submitChainSend, loadNetworkHoldings, recordSend, t, num],
   );
 
   /* ------------------------------ WalletConnect ------------------------------ */
@@ -3717,6 +4391,7 @@ export function useWalletStore() {
           }
           guardSession(epoch);
           const res = await cpSubmitChainSwap(apiKey, swap.id, signed);
+          recordSwap(chain, res.txHash, { fromCode: from.symbol, fromAmount: amount, code: to.symbol, amount: swap.destEstimated, toNetwork: chain });
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.symbol, to: to.symbol, chain, amount, received: swap.destEstimated, txHash: res.txHash },
@@ -3743,7 +4418,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, meta, openAccessKey, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, loadChainHoldings, t, num],
+    [session, meta, openAccessKey, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, loadChainHoldings, recordSwap, t, num],
   );
 
   /** The request a cross-chain swap from Solana / Monad sends: both ends are our own. */
@@ -3830,7 +4505,16 @@ export function useWalletStore() {
             secret.fill(0);
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          recordSwap(origin, hash, {
+            fromCode: from.symbol,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: dest.chain,
+            swapId: swap.id,
+          });
+          addPendingSwap(pendingCrossChainSwap(swap, dest, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: {
@@ -3871,7 +4555,7 @@ export function useWalletStore() {
         }
       });
     },
-    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, t, num],
+    [session, openAccessKey, crossChainFromInput, requestSignature, exclusive, guardSession, chainSigner, chainSwapMessage, refresh, loadChainHoldings, recordSwap, addPendingSwap, t, num],
   );
 
   /* ------------------------- liquidity pools ---------------------- */
@@ -4074,7 +4758,16 @@ export function useWalletStore() {
             secret.fill(0);
           }
           // Best effort: NEAR Intents watches the address anyway; this only starts it sooner.
-          cpReportCrossChainDeposit(apiKey, swap.id, hash).catch(() => {});
+          cpReportCrossChainDeposit(apiKey, swap.id, hash, swap.publicToken).catch(() => {});
+          recordSwap(origin, hash, {
+            fromCode: from.symbol,
+            fromAmount: amount,
+            code: quote.destination.asset,
+            amount: swap.amountOutEstimated,
+            toNetwork: dest.chain,
+            swapId: swap.id,
+          });
+          addPendingSwap(pendingCrossChainSwap(swap, dest, Date.now()));
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.symbol, to: quote.destination.asset, origin, chain: dest.chain, amount, received: swap.amountOutEstimated, txHash: hash, crossChain: true },
@@ -4102,7 +4795,7 @@ export function useWalletStore() {
         }
       });
     },
-    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, t, num],
+    [refreshAfterOperation, session, chainNet, openAccessKey, crossChainFromNetworkInput, exclusive, requestSignature, networkSigner, guardSession, chainSwapMessage, loadNetworkHoldings, refresh, recordSwap, addPendingSwap, t, num],
   );
   const cosmosApiKey = useCallback((): string | null => {
     const apiKey = cosmosPay?.keys[networkEnv(network)] ?? null;
@@ -7451,6 +8144,8 @@ export function useWalletStore() {
     loading,
     busy,
     history,
+    /** Horizon's rows with the wallet's own record (other networks, cross-chain swaps): the Activity list. */
+    activity,
     historyLoading,
     loadHistory,
     toast,
@@ -7609,6 +8304,12 @@ export function useWalletStore() {
     loadUsdt0Routes,
     quoteUsdt0,
     submitUsdt0,
+    quoteViaUsdt0,
+    submitViaUsdt0,
+    quoteCctp,
+    submitCctp,
+    quoteViaUsdcBridge,
+    submitViaUsdcBridge,
     networkBalances,
     submitNetworkSend,
     loadChainHoldings,
@@ -7649,6 +8350,8 @@ export function useWalletStore() {
     openRampSession,
     rampSessions,
     ...qrCharges,
+    /** Swaps on their way to another network, shown as pending on the destination (`lib/pendingSwaps.ts`). */
+    pendingSwaps,
     ...transferAccounts,
     quoteDeposit,
     confirmDeposit,

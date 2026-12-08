@@ -72,6 +72,7 @@ import {
   XLM_SAC_MAINNET,
 } from '@/constants/usdt0';
 import { evmAddressToBytes32 } from '@/lib/usdt0';
+import { CCTP_BURN_STEP, CCTP_FINALITIES, CCTP_ROUTER, CCTP_TOKEN_MESSENGER_MINTER, USDC_SAC_MAINNET } from '@/constants/cctp';
 
 /* Re-exported so the guard stays the one import a signing flow needs; the values
    themselves live in constants/, per the rule in CLAUDE.md. */
@@ -947,8 +948,35 @@ export type GuardOptions =
       maxCommission: string;
       /** The destination's endpoint id, from the route the user picked — never from the reply. */
       dstEid: number;
-      /** The wallet's own EVM address there: the only place the USDT may arrive. */
+      /**
+       * The only place the USDT may arrive: this wallet's own EVM address there, or, for the USDT0
+       * relay (lib/usdt0Relay.ts), the deposit address of the cross-chain swap the wallet opened for
+       * its last leg after checking that swap pays OUR address. Never the reply that carried the XDR.
+       */
       recipient: string;
+    })
+  | (GuardBase & {
+      intent: 'cctp';
+      /** The USDC the user typed. Caps what is burned plus the commission, as one total. */
+      maxSend: string;
+      /**
+       * The commission the quote declared, in USDC: `'0'` when it charges none, and then any
+       * payment beside the burn is refused outright.
+       */
+      maxCommission: string;
+      /** The fee ceiling the quote showed, in USDC: the burn may offer the protocol no more. */
+      maxFee: string;
+      /** What the quote said arrives at worst. The burn less its fee ceiling may not undercut it. */
+      minReceive: string;
+      /** The destination's domain, from the pinned route the user picked — never from the reply. */
+      domain: number;
+      /**
+       * Where the protocol mints, as the 32 bytes the burn names: this wallet's own address on the
+       * destination (its USDC token account on Solana), computed by the wallet (`lib/cctp.ts`).
+       */
+      mintRecipient: Uint8Array;
+      /** The hook the burn must carry, computed by the wallet: the forwarding request, nothing more. */
+      hook: Uint8Array;
     });
 
 /** Does a decoded asset satisfy a confirmed bound? Never a prefix match. */
@@ -1199,9 +1227,9 @@ const bytesOf = (v: unknown): Uint8Array | null => (v instanceof Uint8Array ? v 
 const stroopsText = (n: bigint): string => (Number(n) / 1e7).toFixed(7).replace(/\.?0+$/, '');
 
 /** `node` must be exactly `contract.fn(...args)`, authorizing nothing beneath it. */
-function expectLeaf(node: ContractCall, contract: string, fn: string, args: unknown[], fail: Fail): void {
+function expectLeaf(node: ContractCall, contract: string, fn: string, args: unknown[], fail: Fail, key = 'guard.usdt0Tree'): void {
   if (node.contract !== contract || node.fn !== fn || canon(node.args) !== canon(args) || node.subs.length) {
-    fail('guard.usdt0Tree', { call: `${short(node.contract, 4)}.${node.fn}` });
+    fail(key, { call: `${short(node.contract, 4)}.${node.fn}` });
   }
 }
 
@@ -1363,6 +1391,145 @@ function assertUsdt0Template(
   expectLeaf(send.subs[1], XLM_SAC_MAINNET, 'transfer', [opts.signer, USDT0_FEE_COLLECTOR, nativeFee], fail);
 }
 
+/* ------------------------------ USDC template ------------------------------ */
+
+const sameBytes = (a: Uint8Array | null, b: Uint8Array): boolean =>
+  !!a && a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** One `(contract, fn, args)` the router is asked to run, or null when it is not that shape. */
+function routedCall(v: unknown): { contract: string; fn: string; args: unknown[] } | null {
+  if (!Array.isArray(v) || v.length !== 3) return null;
+  const [contract, fn, args] = v as unknown[];
+  return typeof contract === 'string' && typeof fn === 'string' && Array.isArray(args) ? { contract, fn, args } : null;
+}
+
+/**
+ * USDC out of Stellar through Circle's cross-chain transfer protocol, checked as a TEMPLATE, for
+ * the reason `usdt0` is (see {@link assertUsdt0Template}): one contract call whose authorization
+ * tree is the whole of what the signature allows, read node by node.
+ *
+ * ## The shape (a real mainnet transfer, 2026-12-07)
+ *
+ *     router.exec(me, [
+ *       (USDC, transfer, [me, commission wallet, commission]),        // only with a commission
+ *       (USDC, approve,  [me, TokenMessengerMinter, burn, expiration]),
+ *       (TokenMessengerMinter, deposit_for_burn_with_hook,
+ *         [me, burn, domain, mint recipient, USDC, 0x00…, max fee, finality, hook]),
+ *     ])
+ *       USDC.transfer(me, commission wallet, commission)
+ *       USDC.approve(me, TokenMessengerMinter, burn, expiration)
+ *       TokenMessengerMinter.deposit_for_burn_with_hook(me, burn, …)
+ *
+ * The minter pulls the burn with `transfer_from` against the allowance, which needs no
+ * authorization of its own, so nothing else may appear in the tree. The allowance is exactly the
+ * burn, and the burn spends it in the same transaction. Bounds, each from the screen: burn plus
+ * commission ≤ what was typed; the commission ≤ the quote's; the fee ceiling ≤ the quote's; burn
+ * less fee ceiling ≥ what the quote said arrives; the domain of the route picked; the mint at this
+ * wallet's own address there; no destination caller; the forwarding hook the wallet computed.
+ */
+function assertCctpTemplate(
+  cfg: NetConfig,
+  xdr: string,
+  review: TxReview,
+  opts: Extract<GuardOptions, { intent: 'cctp' }>,
+  fail: Fail,
+): void {
+  const ops = review.operations;
+  if (ops.length !== 1) fail('guard.cctpShape', { count: ops.length });
+  if (!ALLOWED_OPS.cctp.includes(ops[0].type)) fail('guard.unexpectedOp', { op: ops[0].type });
+  if (ops[0].source && ops[0].source !== opts.signer) fail('guard.foreignOpSource', { source: short(ops[0].source) });
+  if (review.signatures > 0) fail('guard.usdt0Presigned', { count: review.signatures });
+
+  const maxSend = stroops(opts.maxSend);
+  const maxCommission = stroops(opts.maxCommission);
+  const maxFee = stroops(opts.maxFee);
+  const floor = stroops(opts.minReceive);
+  if (maxSend === null || maxCommission === null || maxFee === null || floor === null || maxSend <= 0n) {
+    fail('guard.usdt0Unbounded');
+  }
+  if (opts.mintRecipient.length !== 32 || opts.mintRecipient.every((b) => b === 0)) fail('guard.cctpRecipient');
+
+  let tx: Transaction;
+  try {
+    tx = TransactionBuilder.fromXDR(xdr.trim(), cfg.passphrase) as Transaction;
+  } catch {
+    fail('guard.undecodable');
+  }
+  const op = (tx.operations as unknown[])[0] as { func?: unknown; auth?: unknown };
+  const invoke = field(op.func, 'invokeContract');
+  const call = invoke ? decodeCall(invoke) : null;
+  if (!call) fail('guard.usdt0NotCall');
+
+  const auth = Array.isArray(op.auth) ? op.auth : [];
+  if (auth.length !== 1) fail('guard.usdt0Auth', { count: auth.length });
+  if (unionTag(field(auth[0], 'credentials')) !== 'sorobanCredentialsSourceAccount') fail('guard.usdt0Credentials');
+  const root = decodeInvocation(field(auth[0], 'rootInvocation'), fail);
+  if (root.contract !== call.contract || root.fn !== call.fn || canon(root.args) !== canon(call.args)) {
+    fail('guard.usdt0AuthMismatch');
+  }
+  if (root.contract !== CCTP_ROUTER) fail('guard.usdt0Contract', { contract: short(root.contract, 8) });
+  if (root.fn !== 'exec' || root.args.length !== 2) fail('guard.cctpTree', { call: `${short(root.contract, 4)}.${root.fn}` });
+  const [caller, list] = root.args;
+  if (caller !== opts.signer) fail('guard.usdt0From');
+  const calls = Array.isArray(list) ? list.map(routedCall) : [];
+  if ((calls.length !== 2 && calls.length !== 3) || calls.some((c) => c === null)) fail('guard.cctpShape', { count: calls.length });
+  const routed = calls as { contract: string; fn: string; args: unknown[] }[];
+
+  // The commission, when there is one: a USDC transfer out of this account, bounded by the quote.
+  let commission = 0n;
+  if (routed.length === 3) {
+    const c = routed[0];
+    if (c.contract !== USDC_SAC_MAINNET || c.fn !== 'transfer' || c.args.length !== 3 || c.args[0] !== opts.signer) {
+      fail('guard.cctpTree', { call: `${short(c.contract, 4)}.${c.fn}` });
+    }
+    const [, wallet, amount] = c.args;
+    if (typeof wallet !== 'string' || wallet === opts.signer || typeof amount !== 'bigint' || amount <= 0n) fail('guard.usdt0Fees', { count: 1 });
+    commission = amount as bigint;
+  }
+  if (commission > maxCommission) {
+    fail('guard.cctpCommission', { amount: stroopsText(commission), max: opts.maxCommission });
+  }
+
+  const approve = routed[routed.length - 2];
+  const burn = routed[routed.length - 1];
+  if (burn.contract !== CCTP_TOKEN_MESSENGER_MINTER || burn.fn !== 'deposit_for_burn_with_hook' || burn.args.length !== 9) {
+    fail('guard.cctpTree', { call: `${short(burn.contract, 4)}.${burn.fn}` });
+  }
+  const [from, amount, domain, mintRecipient, token, destinationCaller, fee, finality, hook] = burn.args;
+  if (from !== opts.signer) fail('guard.usdt0From');
+  if (typeof amount !== 'bigint' || amount <= 0n || amount % CCTP_BURN_STEP !== 0n) fail('guard.usdt0Unbounded');
+  const burned = amount as bigint;
+  // The allowance the minter spends: exactly the burn, granted to the minter, by this account.
+  if (
+    approve.contract !== USDC_SAC_MAINNET ||
+    approve.fn !== 'approve' ||
+    approve.args.length !== 4 ||
+    approve.args[0] !== opts.signer ||
+    approve.args[1] !== CCTP_TOKEN_MESSENGER_MINTER ||
+    approve.args[2] !== burned ||
+    typeof approve.args[3] !== 'number'
+  ) {
+    fail('guard.cctpTree', { call: `${short(approve.contract, 4)}.${approve.fn}` });
+  }
+  if (domain !== opts.domain) fail('guard.cctpNetwork', { domain: typeof domain === 'number' ? domain : '?' });
+  if (!sameBytes(bytesOf(mintRecipient), opts.mintRecipient)) fail('guard.cctpRecipient');
+  if (token !== USDC_SAC_MAINNET) fail('guard.cctpTree', { call: `${short(burn.contract, 4)}.${burn.fn}` });
+  const zero = bytesOf(destinationCaller);
+  if (!zero || zero.length !== 32 || zero.some((b) => b !== 0)) fail('guard.cctpOptions');
+  if (typeof finality !== 'number' || !CCTP_FINALITIES.includes(finality)) fail('guard.cctpOptions');
+  if (!sameBytes(bytesOf(hook), opts.hook)) fail('guard.cctpOptions');
+  if (typeof fee !== 'bigint' || fee < 0n || fee >= burned) fail('guard.usdt0Unbounded');
+  const feeCeiling = fee as bigint;
+  if (feeCeiling > maxFee) fail('guard.cctpFee', { fee: stroopsText(feeCeiling), max: opts.maxFee });
+  if (burned + commission > maxSend) fail('guard.cctpAmount', { amount: stroopsText(burned + commission), max: opts.maxSend });
+  if (burned - feeCeiling < floor) fail('guard.cctpFloor', { min: stroopsText(burned - feeCeiling), floor: opts.minReceive });
+
+  // What the router does with the account's authority: these calls, in this order, and nothing
+  // under any of them.
+  if (root.subs.length !== routed.length) fail('guard.cctpTree', { call: `${short(root.contract, 4)}.exec` });
+  routed.forEach((c, i) => expectLeaf(root.subs[i], c.contract, c.fn, c.args, fail, 'guard.cctpTree'));
+}
+
 /**
  * Decode, verify, and either return the review or refuse. Refusals are hard:
  * a transaction the wallet cannot explain is a transaction the wallet does not sign.
@@ -1439,6 +1606,11 @@ export function assertSafeToSign(cfg: NetConfig, xdr: string, opts: GuardOptions
   // matched against the shape a `send` records, so the per-operation loop has nothing to add.
   if (opts.intent === 'usdt0') {
     assertUsdt0Template(cfg, xdr, review, opts, fail);
+    return review;
+  }
+  // And USDC through the cross-chain transfer protocol: one router call, read node by node.
+  if (opts.intent === 'cctp') {
+    assertCctpTemplate(cfg, xdr, review, opts, fail);
     return review;
   }
 

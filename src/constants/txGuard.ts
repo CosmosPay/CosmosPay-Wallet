@@ -23,7 +23,7 @@
  * its onramp will pay out in, and the wallet signs it. `stellarAddTrustline` still
  * builds the by-hand case locally and still does not come through here.
  */
-export type SignIntent = 'swap' | 'lp-deposit' | 'lp-withdraw' | 'offramp' | 'trustline' | 'recovery' | 'usdt0' | 'dapp';
+export type SignIntent = 'swap' | 'lp-deposit' | 'lp-withdraw' | 'offramp' | 'trustline' | 'recovery' | 'usdt0' | 'cctp' | 'dapp';
 
 /**
  * Operations that can hand over the account itself, or move value in a way this
@@ -110,6 +110,13 @@ export const ALLOWED_OPS: Record<Exclude<SignIntent, 'dapp'>, readonly string[]>
    * the user saw. This row is that template's first filter and nothing more.
    */
   usdt0: ['invokeHostFunction'],
+  /**
+   * USDC out of Stellar through Circle's cross-chain transfer protocol (`lib/cctp.ts`): ONE
+   * contract call — the router's `exec` of the commission, the `approve` and the burn — checked
+   * as a TEMPLATE in `txGuard.ts` like `usdt0`, every authorization the account gives against the
+   * tree a real mainnet transfer recorded. This row is that template's first filter and nothing more.
+   */
+  cctp: ['invokeHostFunction'],
 };
 
 /**

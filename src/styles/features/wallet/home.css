@@ -662,6 +662,17 @@
     grid-column: 6;
     text-align: right;
   }
+
+  /* What a swap still on its way adds: under the balance column, on a line of its own. */
+  .has-desktop-mode .is-wide .home-asset-list .asset-row-pending {
+    grid-column: 5;
+    grid-row: 2;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: right;
+  }
 }
 
 /* The reference is a 2x mobile capture: 20–24px gutters and 8px rhythm. */
@@ -705,6 +716,7 @@
 }
 .home-asset-list .asset-row-end { max-width: 46%; min-width: 0; }
 .home-asset-list .asset-row-amount { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-asset-list .asset-row-pending { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-who, .home-icon-btn, .home-tabs .tabs-tab { transition: color 0.2s ease, border-color 0.2s ease; }
 @media (hover: hover) and (pointer: fine) {
 

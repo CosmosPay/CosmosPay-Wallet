@@ -114,6 +114,12 @@
   font-weight: 600;
 }
 
+/* A swap still on its way, or paid back: muted, so it reads as a state and not a warning. */
+.activity-state {
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .activity-sub {
   display: flex;
   align-items: center;

@@ -5,7 +5,8 @@
  * What is listed is what the wallet holds: every Stellar row (XLM and the trustlines the person
  * added, which they chose to keep even at zero), a token the person added on any other network
  * (the same choice), and otherwise only a balance above zero — a native coin at 0 is not a
- * holding, on Solana and Monad no more than on the thirty others. The filter offers every network the wallet has an address on, with what it holds: the
+ * holding, on Solana and Monad no more than on the thirty others — or something on its way there
+ * from a swap (`pending`, lib/pendingSwaps.ts). The filter offers every network the wallet has an address on, with what it holds: the
  * ones with assets first, by value, then the rest in the neutral order (`networkRank`, A to Z),
  * whose balance is either read as nothing or could not be read, and says which.
  */
@@ -16,7 +17,8 @@ import type { AssetRow } from '@/lib/portfolio';
 export const networkOfRow = (r: AssetRow): NetworkId => r.network ?? r.chain ?? 'stellar';
 
 export function listedRows(rows: readonly AssetRow[]): AssetRow[] {
-  return rows.filter((r) => networkOfRow(r) === 'stellar' || r.amount > 0 || r.added === true);
+  // A swap on its way to an asset not held yet lists it too (lib/pendingSwaps.ts).
+  return rows.filter((r) => networkOfRow(r) === 'stellar' || r.amount > 0 || r.added === true || (r.pending ?? 0) > 0);
 }
 
 export interface NetworkSummary {

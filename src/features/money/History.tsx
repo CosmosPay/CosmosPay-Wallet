@@ -6,7 +6,7 @@ import { ActivityList } from '@/features/money/ActivityList';
 import '@/styles/features/money/history.css';
 
 /* ----------------------------- HISTORY ------------------------------ */
-/** The whole activity of the active wallet on Stellar (payments and swaps), in days. */
+/** The whole activity of the active wallet (Stellar's history and what it did on other networks), in days. */
 export function History({ store }: { store: WalletStore }) {
   const t = store.t;
   const { loadHistory } = store;
@@ -14,7 +14,7 @@ export function History({ store }: { store: WalletStore }) {
   useEffect(() => {
     loadHistory();
   }, [loadHistory, store.meta?.id, store.network.id]);
-  const items = store.history;
+  const items = store.activity;
   return (
     <div className="scr screen col pb-104">
       <ScreenHeader title={t('history.title')} onBack={store.goBack} />
