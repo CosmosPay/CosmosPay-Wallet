@@ -98,49 +98,7 @@
   text-overflow: ellipsis;
 }
 
-/* a Stellar row's trustline: an ink line pill */
-.add-asset-btn {
-  flex-shrink: 0;
-  display: inline-grid;
-  place-items: center;
-  min-width: 84px;
-  height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px !important;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color var(--dur-quick) var(--ease-out), color var(--dur-quick) var(--ease-out), opacity var(--dur-quick) var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-
-.add-asset-btn:hover:not(:disabled) {
-  border-color: var(--line);
-  background: transparent;
-  color: var(--text);
-}
-}
-
-.add-asset-btn:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
-.add-asset-btn:disabled {
-  cursor: progress;
-}
-
-/* dimmed while another trustline is being added */
-.add-asset-btn.is-dim {
-  opacity: 0.4;
-}
-
-/* already there: a check and a word, not a control */
+/* a coin or a token the wallet always reads: a word, not a control */
 .add-asset-state {
   flex-shrink: 0;
   display: inline-flex;

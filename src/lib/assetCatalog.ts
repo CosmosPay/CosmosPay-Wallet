@@ -1,5 +1,5 @@
 /**
- * What "add an asset" offers on every network but Stellar (whose assets are trustlines, offered
+ * What "add an asset" offers on every network but Stellar (whose assets are trustlines, switched
  * from the Stellar registry by features/extras/AddAsset.tsx): each network's coin and registry
  * tokens, which the wallet always reads, and every other token NEAR Intents lists on a network
  * whose balance source can read one (lib/trackedTokens.ts) — what the person can add. Pure, so
