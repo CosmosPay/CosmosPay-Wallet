@@ -173,6 +173,15 @@ export function estimateOut(amount: number, from: SwapToken, to: SwapToken): num
   return (amount * from.priceUsd) / to.priceUsd;
 }
 
+/**
+ * What the wallet will hold of the token it receives once the swap lands: what it holds now plus
+ * what arrives. Null when what it holds now was never read — an unknown balance is not a zero one.
+ */
+export function balanceAfterSwap(held: number | null, incoming: number | null): number | null {
+  if (held === null || !Number.isFinite(held)) return null;
+  return held + (incoming !== null && Number.isFinite(incoming) && incoming > 0 ? incoming : 0);
+}
+
 /** The search over a token: its symbol, its network's name, who issues it, its contract. */
 export function tokenMatches(t: SwapToken, query: string, networkName: (id: NetworkId) => string): boolean {
   return rowMatches(query, [t.symbol, networkName(t.chain), t.issuerName ?? '', t.contract ?? '']);

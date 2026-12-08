@@ -17,7 +17,7 @@ import { relayAnswers, relayXlmNeed, type RelayQuote } from '@/lib/usdt0Relay';
 import { cctpRouteFor, cheapestRoute, isUsdcOnStellar, type DexCctpQuote } from '@/lib/cctp';
 import { USDC_STELLAR } from '@/constants/cctp';
 import { USDT0_STELLAR } from '@/constants/usdt0';
-import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
+import { balanceAfterSwap, buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, type SwapRoute, type SwapToken } from '@/lib/swapCatalog';
 import { SwapTokenPicker, TokenMark } from '@/features/money/SwapTokenPicker';
 import { CHAIN_SWAP_SLIPPAGE_BPS, CHAIN_TOKENS_BY_NET, NATIVE_RESERVE, type ChainToken } from '@/constants/chains';
 import { CROSS_CHAIN_SLIPPAGE_BPS, QUOTE_DEBOUNCE_MS, QUOTE_REFRESH_MS } from '@/constants/swap';
@@ -94,11 +94,13 @@ export function Swap({ store }: { store: WalletStore }) {
   const receives = (c: NetworkId) => !!addressOn(c);
   const payable = useMemo(() => catalog.filter((x) => canPayWith(x, signs)), [catalog, addressOn]);
 
-  // What the wallet holds of a token, in its units (null: nothing, or not read).
+  // What the wallet holds of a token, in its units (null: not read). A Stellar account lists every
+  // balance it has, so a code it does not list is a zero; elsewhere only the tokens read are known.
   const unitsOf = (tk: SwapToken): number | null => {
     if (tk.chain === 'stellar') {
-      const b = store.account?.balances.find((x) => x.code === tk.symbol && (x.isNative ? null : x.issuer) === tk.contract);
-      return b ? parseFloat(b.balance) || 0 : null;
+      if (!store.account) return null;
+      const b = store.account.balances.find((x) => x.code === tk.symbol && (x.isNative ? null : x.issuer) === tk.contract);
+      return b ? parseFloat(b.balance) || 0 : 0;
     }
     const held = LEGACY(tk.chain) ? store.chainHoldings?.[tk.chain] : store.networkHoldings?.[tk.chain];
     if (!held) return null;
@@ -118,6 +120,8 @@ export function Swap({ store }: { store: WalletStore }) {
     const reserve = LEGACY(tk.chain) ? NATIVE_RESERVE[tk.chain] : SEND_FEE_RESERVE[tk.chain] ?? 0n;
     return Math.max(0, n - (parseFloat(fromMinorUnits(reserve, tk.decimals) ?? '0') || 0));
   };
+  // The pay side's list leads with what can be paid; what is held follows it when the two differ.
+  const spendableOf = (tk: SwapToken) => (heldOf(tk) === null ? null : nf.amount(spendable(tk), 6));
 
   // The pair: XLM to USDC on Stellar by default — the one that works on both networks — or the
   // coin of the network a Home holding opened from.
@@ -296,6 +300,8 @@ export function Swap({ store }: { store: WalletStore }) {
   const bridged = route?.kind === 'usdt0' ? bridgedAmount(amount) : null;
   const estimate = !out && from && to ? (route?.kind === 'usdt0' ? (bridged ? Number(bridged) : null) : estimateOut(amt, from, to)) : null;
   const shownOut = out ?? (estimate !== null ? String(estimate) : '');
+  // The receive side's foot: the balance the swap leaves, or the balance as it is before an amount.
+  const toAfter = to ? balanceAfterSwap(unitsOf(to), shownOut ? Number(shownOut) : null) : null;
   const usd = (n: number | null) => (n === null || !Number.isFinite(n) ? null : `≈ ${nf.usd(n)}`);
   const payUsd = from?.priceUsd && amt > 0 ? usd(amt * from.priceUsd) : null;
   const getUsd = to?.priceUsd && shownOut ? usd(Number(shownOut) * to.priceUsd) : null;
@@ -531,7 +537,14 @@ export function Swap({ store }: { store: WalletStore }) {
             </output>
             {getUsd && <span className="swapw-usd">{getUsd}</span>}
           </div>
-          {to && <div className="swapw-panel-foot is-plain">{t('swapw.receiveOn', { network: store.networkName(to.chain) })}</div>}
+          {to && toAfter !== null && (
+            <div className="swapw-panel-foot is-plain">
+              <span>
+                {shownOut ? t('swapw.newBalance') : t('swap.balance')}: {shownOut && !out ? '≈ ' : ''}
+                {nf.amount(toAfter, 6)} {to.symbol}
+              </span>
+            </div>
+          )}
         </section>
       </div>
 
@@ -548,7 +561,7 @@ export function Swap({ store }: { store: WalletStore }) {
         <div className={cx('swapw-quote', details && 'is-open')}>
           <div className="swapw-quote-head">
             <button type="button" onClick={() => setInverse((v) => !v)} title={t('swapw.invertRate')} className="swapw-rate">
-              <ExchangeIcon />
+              <ExchangeIcon className={cx('swapw-rate-icon', inverse && 'is-turned')} />
               {inverse ? `1 ${to.symbol} = ${num(1 / rate, 8)} ${from.symbol}` : `1 ${from.symbol} = ${num(rate, 8)} ${to.symbol}`}
             </button>
             <button type="button" aria-expanded={details} aria-controls="swapw-details" onClick={() => setDetails((d) => !d)} className="swapw-quote-toggle">
@@ -659,6 +672,7 @@ export function Swap({ store }: { store: WalletStore }) {
         tokens={picker === 'to' ? receivable : payable}
         selectedKey={picker === 'to' ? toKey : fromKey}
         heldOf={heldOf}
+        spendableOf={picker === 'from' ? spendableOf : undefined}
         networkName={store.networkName}
         onPick={pick}
         onClose={() => setPicker(null)}
@@ -670,6 +684,7 @@ export function Swap({ store }: { store: WalletStore }) {
           held: t('swapw.held'),
           all: t('swapw.all'),
           none: t('send.noAsset'),
+          total: (amount) => t('swapw.heldTotal', { amount }),
         }}
       />
     </form>

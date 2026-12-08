@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { CHAIN_TOKENS } from '@/constants/chains';
 import { NETWORKS } from '@/constants/networks';
 import type { CrossChainAsset } from '@/lib/cosmospay';
-import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, tradesOnNear } from '@/lib/swapCatalog';
+import { balanceAfterSwap, buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, tradesOnNear } from '@/lib/swapCatalog';
 
 const USDC_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const listing = (chain: string, symbol: string, contract: string | null, priceUsd = 1, decimals = 6): CrossChainAsset => ({
@@ -78,6 +78,20 @@ test('before a quote, the estimate uses the listed prices', () => {
   const cat = catalog('mainnet');
   assert.equal(estimateOut(10, find(cat, 'stellar', 'XLM'), find(cat, 'stellar', 'USDC')), 1.7000000000000002);
   assert.equal(estimateOut(0, find(cat, 'stellar', 'XLM'), find(cat, 'stellar', 'USDC')), null);
+});
+
+test('the receive side shows the balance after the swap: what is held plus what arrives', () => {
+  assert.equal(balanceAfterSwap(12.5, 7.5), 20);
+  assert.equal(balanceAfterSwap(0, 3), 3);
+  // Nothing typed yet: the balance as it is.
+  assert.equal(balanceAfterSwap(4, null), 4);
+  assert.equal(balanceAfterSwap(4, 0), 4);
+  // A balance never read is unknown, not zero, so there is no figure to show.
+  assert.equal(balanceAfterSwap(null, 3), null);
+  assert.equal(balanceAfterSwap(Number.NaN, 3), null);
+  // A broken figure never lowers it.
+  assert.equal(balanceAfterSwap(4, -1), 4);
+  assert.equal(balanceAfterSwap(4, Number.POSITIVE_INFINITY), 4);
 });
 
 /* ---------------------------- USDT0's bridge ---------------------------- */

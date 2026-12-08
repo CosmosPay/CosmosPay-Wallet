@@ -36,10 +36,12 @@
   flex-shrink: 0;
 }
 
+/* The foot is a short line; the two shortcuts keep their 44px targets past it. */
 .swapw-quick-amounts {
   display: flex;
   flex-shrink: 0;
   gap: 4px;
+  margin-block: -6px;
 }
 
 .swapw-max {
