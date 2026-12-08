@@ -193,7 +193,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 12px;
-  padding: 4px;
+  padding: 0 4px;
 }
 
 .swapw-rate {
@@ -234,6 +234,8 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  /* a 44px target that takes 36px of the line, so the folded details leave no gap under it */
+  margin-block: -4px;
   padding: 8px 0;
   border: 0;
   background: transparent;
@@ -306,7 +308,8 @@
   min-height: 0;
   overflow: hidden;
   margin: 0;
-  padding: 0 4px 6px;
+  /* no block padding: folded, the track is as tall as it, and it showed as a gap */
+  padding: 0 4px;
 }
 
 .swapw-rows > div {
