@@ -52,6 +52,9 @@
   transition: opacity var(--dur-slow) var(--ease-out);
 }
 
+/* A sheet's state reaches its OWN panel only (`>`): a sheet opened from inside another one (the
+   swap picker's network filter) is a descendant of an open `.sheet`, and a descendant selector
+   held its panel at the open place, so it never slid and never closed. */
 .sheet-panel {
   width: 100%;
   max-width: var(--frame-max);
@@ -71,7 +74,7 @@
   transition: transform var(--dur-base) var(--ease-in);
 }
 
-.sheet.is-open .sheet-panel {
+.sheet.is-open > .sheet-panel {
   transform: none;
   transition: transform var(--dur-slow) var(--ease-out);
 }
@@ -84,7 +87,7 @@
   padding: 24px;
 }
 
-.sheet.is-center .sheet-panel {
+.sheet.is-center > .sheet-panel {
   max-width: 460px;
   max-height: min(84vh, 760px);
   border-bottom: 1px solid var(--line);
@@ -95,13 +98,13 @@
   transition: transform var(--dur-quick) var(--ease-in), opacity var(--dur-quick) var(--ease-in);
 }
 
-.sheet.is-center.is-open .sheet-panel {
+.sheet.is-center.is-open > .sheet-panel {
   opacity: 1;
   transform: none;
   transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
 }
 
-.sheet.is-center .sheet-handle {
+.sheet.is-center > .sheet-panel > .sheet-handle {
   display: none;
 }
 
