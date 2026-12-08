@@ -51,10 +51,12 @@ export function Sheet({
     }
     setPhase((p) => {
       if (p === 'closed' || p === 'closing') return p;
-      // No transition to wait for (the engine has none, or it is switched off): close now,
-      // or the dialog would never close.
+      // No transition to wait for (the engine has none, or it is switched off), or the panel
+      // never left its parked place (closed within the two frames before `is-open`, or in a
+      // tab whose frames are paused): close now, or the dialog would stay up, unseen, and the
+      // page behind it inert.
       const el = panel.current;
-      if (!el || !transitions(el, 'transform', 'opacity')) {
+      if (p === 'mounting' || !el || !transitions(el, 'transform', 'opacity')) {
         ref.current?.close();
         return 'closed';
       }

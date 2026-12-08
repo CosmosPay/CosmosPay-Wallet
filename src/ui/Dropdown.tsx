@@ -45,7 +45,8 @@ export function Dropdown({
     setPhase((p) => {
       if (p === 'closed' || p === 'closing') return p;
       const el = panel.current;
-      return !el || !transitions(el, 'opacity') ? 'closed' : 'closing';
+      // Closed before it ever showed (still `mounting`): no fade will run to end it.
+      return p === 'mounting' || !el || !transitions(el, 'opacity') ? 'closed' : 'closing';
     });
   }, [open]);
 
