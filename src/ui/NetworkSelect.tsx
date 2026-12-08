@@ -27,7 +27,7 @@ export interface NetworkOption {
  * networks" wears the Cosmos Wallet mark, a network its own — and a panel with a search, "all
  * networks" first, then the networks in two sections. Under the button on a PC window, a sheet
  * on a phone; the search takes the focus on a PC window only (on a phone the keyboard would
- * cover the list). Used by Home's assets and by "add an asset".
+ * cover the list). Used by Home's assets, "add an asset" and the swap's token picker.
  */
 export function NetworkSelect({
   value,
@@ -39,7 +39,8 @@ export function NetworkSelect({
   value: 'all' | NetworkId;
   onChange: (value: 'all' | NetworkId) => void;
   options: readonly NetworkOption[];
-  all: { name: string; sub: string; value?: string };
+  /** The "all networks" row; `button` labels the button while it is chosen (`name` otherwise). */
+  all: { name: string; sub: string; value?: string; button?: string };
   labels: { title: string; search: string; noMatch: string; close: string; clear: string; top: string; rest: string; button: string };
 }) {
   const [open, setOpen] = useState<null | 'menu' | 'sheet'>(null);
@@ -103,7 +104,7 @@ export function NetworkSelect({
         className="net-select-btn"
       >
         {current ? <NetworkLogo network={current.id} size={20} /> : <AllNetworksMark size="button" />}
-        <span className="net-select-btn-label">{current ? current.name : all.name}</span>
+        <span className="net-select-btn-label">{current ? current.name : all.button ?? all.name}</span>
         <ChevronDownIcon className={cx('net-select-caret', open && 'is-open')} />
       </button>
       <Dropdown open={open === 'menu'} onClose={close} anchorRef={trigger} label={labels.title} className="net-select-panel">

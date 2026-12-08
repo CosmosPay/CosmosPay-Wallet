@@ -373,6 +373,24 @@
   gap: 12px;
 }
 
+/* The search and, beside it, the network filter (src/ui/NetworkSelect.tsx): the search takes
+   what the filter leaves, and the filter is as tall as the compact search. */
+.swapw-pick-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swapw-pick-search {
+  flex: 1;
+}
+
+.swapw-pick-tools .net-select-btn {
+  height: 40px;
+  max-width: 168px;
+  font-size: 13px;
+}
+
 .swapw-pick-list {
   display: flex;
   flex-direction: column;

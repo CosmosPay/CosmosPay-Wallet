@@ -671,6 +671,19 @@ export function Swap({ store }: { store: WalletStore }) {
           all: t('swapw.all'),
           none: t('send.noAsset'),
         }}
+        networkLabels={{
+          title: t('home.filterNetworks'),
+          search: t('networks.search'),
+          noMatch: t('networks.noMatch'),
+          top: t('home.netHeld'),
+          rest: t('home.netOthers'),
+          all: t('home.allNetworksLong'),
+          allButton: t('home.filterNetworks'),
+          allSub: (n) => (n === 1 ? t('home.netWithAssetsOne') : t('home.netWithAssets', { n: nf.fixed(n, 0) })),
+          held: (n) => (n === 1 ? t('home.netAssetsOne') : t('home.netAssets', { n: nf.fixed(n, 0) })),
+          none: t('home.netNone'),
+          button: (network) => t('home.filterNetworksOn', { network }),
+        }}
       />
     </form>
   );
