@@ -101,7 +101,7 @@ export function NavMenu({ store }: { store: WalletStore }) {
               <CosmosMark className="nav-menu-mark" />
               Cosmos Pay Wallet
             </button>
-            <button type="button" onClick={closeDrawer} aria-label={store.t('a11y.close')} className="glass-soft circle-btn">
+            <button type="button" onClick={closeDrawer} aria-label={store.t('a11y.close')} className="circle-btn nav-menu-close">
               <CloseIcon />
             </button>
           </div>

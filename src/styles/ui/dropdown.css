@@ -31,3 +31,10 @@
 .dropdown button {
   animation: none !important;
 }
+
+/* With the system's reduced motion it fades in place: no drop, no growth. */
+@media (prefers-reduced-motion: reduce) {
+  .dropdown {
+    transform: none;
+  }
+}

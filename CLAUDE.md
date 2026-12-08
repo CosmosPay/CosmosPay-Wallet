@@ -132,6 +132,9 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   between lines. Write new code with the new pieces, never the old names. `base.css` still pills
   every `<button>` with `!important` — draw a row's divider with a pseudo-element, not a
   `border-bottom`, and give a card that is a button its own radius with `!important`.
+  Lines are quiet (the user's call, 2026-12-08): `--line` sits a hair above the surfaces, and a
+  close is the bare X (`.sheet-close`: no outline, no fill, muted until hovered), the same in every
+  sheet and the drawer — never a framed X.
 - **The voice is tú** (the user's call): the Spanish copy never uses voseo ("Prueba", "Ingresa",
   "Puedes", never "Probá", "Ingresá", "Podés").
 - **Ink is primary, blue is tertiary.** Primary buttons are solid ink (black in light, white in
@@ -148,6 +151,17 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   `document.startViewTransition`. Setting `transition` on a button replaces the global press
   transition, so keep `transform` in its list. Check motion from PAINTED frames (headed Chrome +
   CDP screencast), not computed styles: a slide can compute fine and never reach the screen.
+  **Reduced motion takes the movement, never the easing** (the user's call, 2026-12-07: with
+  Windows' "Animation effects" off, every screen snapped). Under `prefers-reduced-motion` the one
+  block in `animations.css` lets only properties that move nothing transition (colour, border,
+  opacity…), and re-declares each moving entrance's keyframes as a fade under the same name;
+  dropdowns and the centred dialog fade in place and close on that fade (`transitions` in
+  `src/lib/motion.ts`).
+  A sheet may adjust its own geometry under the query, never switch transitions or animations
+  off wholesale — `tests/unit/motion.test.ts` fails on that. Two moves stay on purpose (the
+  user's calls, 2026-12-08), each named back in its own sheet: a sheet from the bottom still
+  slides up and down (`src/styles/ui/sheet.css`), and the swap's flip arrows rotate in place on
+  the tap (`swap.css`).
 - **Every text colour is AA on `--bg` and on `--glass-bg`.** `--dimmer` is 3:1 and only for
   large figures and marks. Check new tokens with a contrast calculator before adding them.
 
@@ -203,6 +217,15 @@ keeps `/earn`, history (`canEnter`), a kept session and `store.go` out of its sc
 Activos (every network's holdings, a network filter, each token's network coin on its corner) ·
 Actividad (in days, `ActivityList`; a send is red, mark and amount, money received is green, a swap
 blue, and a commission keeps the ink with its own receipt mark, `FeeIcon` — never a send's arrow) · Análisis (the split by network and asset) · Favoritos.
+**Activity is everything the wallet did, not only Stellar's history** (the user's call, 2026-12-07).
+Horizon lists Stellar's operations alone, so every flow that signs off it — a send or swap on another
+network, a swap that leaves or reaches Stellar, the USDT0 and USDC bridges — records it in the wallet's
+own journal (`lib/activityJournal.ts`, kept per wallet and mode by `state/useActivityJournal.ts`), and
+an account with its own key also reads its cross-chain swaps from the gateway (`GET
+/v1/cross-chain-swaps`) for their status, what arrived and the swaps made elsewhere. `store.activity` is
+both beside Horizon's rows (a Stellar transaction recorded there stands for Horizon's rows of it, the
+commission aside); Home and History show it, the notifications keep `store.history`. A new flow that
+signs records itself before its success screen (`recordSwap` / `recordSend`).
 **The Wallet tab** (`features/wallet/Wallets.tsx`) is everything about the wallet itself, so using
 several networks is one place: the active wallet's addresses — one row per address, not per network
 (the sixteen EVM networks are one 0x account) — with copy and the QR on Receive, the Stellar ledger,
@@ -346,9 +369,18 @@ beside the address.
 "you pay" / "you receive" panels with a token button naming its network, the flip on their seam,
 the quote following the inputs on its own (debounced, refreshed while it sits, quoted whatever
 the balance; an answer for stale inputs dropped), an estimate from NEAR Intents' prices before it,
-the rate (tap to invert) with the details folded under it, slippage in the header's gear (Auto,
-0.5, 1, 2%) threaded through every quote AND its swap, and one button that says what is missing;
-quote errors show under it, never as toasts. Routes are `lib/swapCatalog.ts` (the platform's
+**either amount typed** (the user's call, 2026-12-07: "quiero poder escribir cuanto quiero recibir"):
+every route is quoted by the amount PAID, so typing what to receive searches for what to pay with real
+quotes (`lib/swapReceive.ts`: at most `RECEIVE_MAX_QUOTES`, taken within `RECEIVE_SLACK_BPS` over the
+figure, else the screen says what the closest quote delivers) and the swap goes for the amount found,
+with its quote; the flip carries the typed figure across with its token,
+the rate (tap to invert; its arrows turn) with the details folded under it, no divider lines between
+them (they unfold; both move
+even with the system's reduced motion, the user's call, 2026-12-08), slippage in the header's gear
+(Auto, 0.5, 1, 2%) threaded through every quote AND its swap, and one button that says what is
+missing; quote errors show under it, never as toasts. The receive panel ends with the balance the
+swap leaves (`balanceAfterSwap`; none when that balance was never read), and the pay side's list
+leads each held token with what it can pay and its total under it, small, on every row. Routes are `lib/swapCatalog.ts` (the platform's
 catalogue, unit-tested): Stellar DEX / Jupiter / Kuru Flow within Stellar, Solana, Monad; NEAR
 Intents across networks or within any network without a market. The wallet PAYS only from networks
 it signs on (off the three markets, only the coin or a registry token — `sendNetworkTransfer`'s
@@ -392,6 +424,14 @@ this wallet's own address (its USDC token account on Solana), no destination cal
 the wallet computed. Stellar holds USDC in 7 decimals and the protocol carries 6, so a burn is a
 multiple of 10 stroops and the 7th decimal stays as dust. `tests/unit/cctpGuard.test.ts` builds the
 envelopes as a real mainnet transfer recorded them; add a case there before touching the template.
+**Chained bridges are Cosmos Starlane, and charge one commission** (the user's call,
+2026-12-07). The relay with leg 1 or leg 3, and Stellar's market then the USDC bridge, show as
+"Cosmos Starlane"; a lone bridge keeps its own name. The route's commission is its first leg's:
+the legs after it are quoted with `routeLeg` and created with `routeAfter` naming that leg
+(`routeAfter()` in `lib/cosmospay.ts`, which legs in `relayFreeLegs`, `lib/usdt0Relay.ts`), and the
+guard holds them to `maxCommission: '0'`, so a commission the server built in anyway is refused,
+never signed. The community server checks each such leg against the one that paid and refuses what
+does not continue it (`route_leg_refused`); an older server refuses the fields, so it ships first.
 The token list is a sheet from the bottom on a phone and a dialog in the middle of a PC window
 (`Sheet placement="center"`), like the platform's modal — the user's call: never a bottom sheet on a PC.
 
@@ -1335,6 +1375,15 @@ balance, the canonical stablecoin contracts read there and its explorers. Five r
   the wallet still refuses a swap whose recipient or refund is not its own, comparing with
   `sameNetworkAddress` (hex and bech32 in one case, cashaddr with or without its prefix, base58
   exactly) — an exact compare would refuse every EVM swap, a case-folding one would weaken base58.
+- **A swap on its way is pending on its destination** (the user's report, 2026-12-06: USDC on
+  Stellar to USDT0 on Arbitrum said "on its way" and then showed nothing). Every flow that funds a
+  cross-chain swap (from Stellar, Solana/Monad or any other network) or a USDT0 bridge transfer
+  records it (`lib/pendingSwaps.ts`, kept per wallet by `state/usePendingSwaps.ts`), and Home shows
+  the expected amount under the destination asset's balance — a row at zero for an asset not held
+  yet — never in the amount or the total. It is asked about every 15 s while a session is open on
+  the main networks (`GET /v1/cross-chain-swaps/{id}`, `GET /v1/usdt0/transfers/{id}`, with the
+  record's `publicToken` when made on the shared key) and dropped once the gateway says it settled
+  (after the balances are read again), when the gateway does not know it (404), or after a day.
 
 The extension derives its `host_permissions` from the registry's endpoints
 (`scripts/build-extension.ts`), so a new endpoint is reachable from the popup without a second list.
@@ -1832,6 +1881,8 @@ phone's settings path says "Cosmos Pay" because that is still the installed app'
 Some identifiers keep the old name ON PURPOSE and never change: `window.cosmosWallet`,
 `isCosmosWallet`, the rdns `lat.cosmospay.wallet`, `SIGN_MESSAGE_DOMAIN` and `ATTESTATION_DOMAIN`
 (a new domain is a different signature), and every storage key.
+The swap's commission is **Cosmos Payment Gateway**'s (the user's call, 2026-12-08): the details
+name it so ("Comisión de Cosmos Payment Gateway", `swap.fee`), never the wallet's, beside the bridge's fee.
 
 **Copy never names a provider** (the product owner's rule, as on the developer platform): no
 string a person reads names the services Cosmos Pay is built on (`src/constants/providerNames.ts`);

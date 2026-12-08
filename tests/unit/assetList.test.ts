@@ -78,3 +78,15 @@ test('a token the person added is listed at zero, like a trustline', () => {
     ['BRETT'],
   );
 });
+
+test('an asset not held yet is listed while a swap is on its way to it, and only then', () => {
+  const rows = [
+    row('USDT0', 0, 0, { network: 'arb', asset: '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9', pending: 0.199 }),
+    row('USDC', 0, 0, { network: 'arb', asset: '0xaf88d065e77c8cc2239327c5edb3a432268e5831', pending: 0 }),
+    row('SOL', 0, 0, { chain: 'solana', asset: 'native' }),
+  ];
+  assert.deepEqual(
+    listedRows(rows).map((r) => r.code),
+    ['USDT0'],
+  );
+});

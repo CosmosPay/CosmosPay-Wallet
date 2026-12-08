@@ -3,9 +3,8 @@
    Every @keyframes in the project is declared here, so component sheets
    only ever reference them by name.
    Loaded by src/app/WalletDocument.astro after base.css.
-   ORDER MATTERS: the reduced-motion block must stay LAST — it beats the
-   `popIn` rule below on `!important` at equal specificity, so the cascade
-   resolves it by source order.
+   ORDER MATTERS: the reduced-motion block must stay LAST — its keyframes
+   replace the ones above by name only because they come later.
    ===================================================================== */
 
 @keyframes pop {
@@ -219,33 +218,51 @@ button,
 .home-balance, .home-actions { animation: fadeUp var(--dur-slow) var(--ease-out) both; }
 .home-asset-list .asset-row { animation-name: fadeUp; animation-duration: var(--dur-base); animation-timing-function: var(--ease-out); animation-fill-mode: backwards; }
 
-/* respect users who prefer less motion. MUST STAY LAST (see file header). */
+/* Less motion, not none (the user's call, 2026-12-07: with the system's "reduce motion" on,
+   Windows' "Animation effects" off among them, every screen snapped from state to state).
+   The setting is about MOVEMENT — what slides, rises, grows, turns or bounces — so that is
+   what goes: transforms, positions and sizes change at once (the keyboard's lift with them),
+   and every entrance fades in place under its own name. Colour, border and opacity still
+   ease, the theme still cross-fades and a spinner still turns. No other sheet switches
+   transitions or animations off wholesale under this query (tests/unit/motion.test.ts).
+   MUST STAY LAST (see file header). */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0s !important; }
-  .home *, .home *::before, .home *::after, .bottom-nav *,
-  .more *, .more *::before, .more *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-  button,
-  input,
-  textarea,
-  select,
-  .tap,
-  .splash-logo,
-  .success-ring {
-    animation: none !important;
+  /* Only the properties that move nothing transition. Each element keeps its own durations
+     and easings: CSS repeats its duration list over this property list. */
+  *, *::before, *::after {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill,
+      stroke, opacity, box-shadow, visibility !important;
   }
 
-  /* The keyboard's easing (src/lib/viewport.ts and the sheets that read --kb-h) is
-     movement too, and it is the kind this setting is about — a whole screen sliding.
-     Cut to the end state instead; the layout it lands on is identical either way. */
-  .shell-content,
-  .screen,
-  .bottom-nav,
-  .kb-dock,
-  .confirm-sign-overlay,
-  .verify-ghost {
-    transition: none !important;
+  /* The entrances, by the same names: a fade where they moved. A keyframes rule inside a
+     media query replaces the one above while the query matches. */
+  @keyframes fadeUp {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes popOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  @keyframes toastIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes toastOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+  @keyframes splashIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* A ring that widens over and over is movement with no end: it stays still. */
+  .success-ring {
+    animation: none !important;
   }
 }

@@ -40,6 +40,3 @@
   }
 }
 .settings-theme-option:active .settings-theme-content { background: var(--interaction-hover-bg); }
-@media (prefers-reduced-motion: reduce) {
-  .settings-theme-content { transition: none; }
-}

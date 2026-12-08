@@ -273,4 +273,3 @@
 }
 .approve-btn-approve:active:not(:disabled) { background: #cfd0d6; }
 .approve-btn-reject:active:not(:disabled) { background: #343946; }
-@media (prefers-reduced-motion: reduce) { .approve-btn { transition: none; } }

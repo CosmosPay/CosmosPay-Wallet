@@ -3,14 +3,16 @@
  * offers Stellar's market only; on mainnet every network NEAR Intents trades is there, retiring
  * listings are not; a pair on Stellar, Solana or Monad goes through that market and anything else
  * through NEAR Intents; the wallet pays only from networks it signs on, and off the three markets
- * only with the coin or a registry token; and an estimate uses the listed prices.
+ * only with the coin or a registry token; an estimate uses the listed prices; and the picker's
+ * network filter lists every network once, the held ones first.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAIN_TOKENS } from '@/constants/chains';
 import { NETWORKS } from '@/constants/networks';
 import type { CrossChainAsset } from '@/lib/cosmospay';
-import { buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, tradesOnNear } from '@/lib/swapCatalog';
+import { networkRank } from '@/lib/networkOrder';
+import { balanceAfterSwap, buildSwapCatalog, canPayWith, estimateOut, receivableFrom, routeFor, tokenNetworks, tradesOnNear } from '@/lib/swapCatalog';
 
 const USDC_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const listing = (chain: string, symbol: string, contract: string | null, priceUsd = 1, decimals = 6): CrossChainAsset => ({
@@ -80,6 +82,20 @@ test('before a quote, the estimate uses the listed prices', () => {
   assert.equal(estimateOut(0, find(cat, 'stellar', 'XLM'), find(cat, 'stellar', 'USDC')), null);
 });
 
+test('the receive side shows the balance after the swap: what is held plus what arrives', () => {
+  assert.equal(balanceAfterSwap(12.5, 7.5), 20);
+  assert.equal(balanceAfterSwap(0, 3), 3);
+  // Nothing typed yet: the balance as it is.
+  assert.equal(balanceAfterSwap(4, null), 4);
+  assert.equal(balanceAfterSwap(4, 0), 4);
+  // A balance never read is unknown, not zero, so there is no figure to show.
+  assert.equal(balanceAfterSwap(null, 3), null);
+  assert.equal(balanceAfterSwap(Number.NaN, 3), null);
+  // A broken figure never lowers it.
+  assert.equal(balanceAfterSwap(4, -1), 4);
+  assert.equal(balanceAfterSwap(4, Number.POSITIVE_INFINITY), 4);
+});
+
 /* ---------------------------- USDT0's bridge ---------------------------- */
 
 const USDT0_ISSUER = 'GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q';
@@ -122,4 +138,16 @@ test('Stellar’s USDT0 goes out through the bridge, ahead of NEAR Intents, on m
   assert.notEqual(routeFor(fake, ethUsdt, 'mainnet').kind, 'usdt0');
   // A test network has no bridge at all.
   assert.ok(!withUsdt0('testnet').some((t) => t.usdt0));
+});
+
+test('the picker filters by every network its tokens span, held ones first, each group A to Z', () => {
+  const cat = catalog('mainnet');
+  const held = new Set([find(cat, 'stellar', 'USDC').key, find(cat, 'base', 'USDC').key, find(cat, 'base', 'ETH').key]);
+  const nets = tokenNetworks(cat, (t) => held.has(t.key));
+  assert.deepEqual(nets.map((n) => n.id).sort(), [...new Set(cat.map((t) => t.chain))].sort(), 'every network once');
+  assert.deepEqual(nets.slice(0, 2), [{ id: 'base', held: 2 }, { id: 'stellar', held: 1 }]);
+  const rest = nets.slice(2);
+  assert.ok(rest.every((n) => n.held === 0));
+  assert.deepEqual(rest.map((n) => n.id), [...rest].sort((a, b) => networkRank(a.id) - networkRank(b.id)).map((n) => n.id));
+  assert.deepEqual(tokenNetworks([], () => true), []);
 });

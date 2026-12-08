@@ -192,11 +192,4 @@
   .receive-link-row:hover:not(:disabled) .receive-link-title { text-decoration: underline; text-underline-offset: 4px; }
 }
 
-.receive .sheet-close { border: 0; border-radius: 4px !important; background: transparent; color: var(--muted); }
 .receive .sheet-panel, .receive .sheet.is-open .sheet-panel { border-radius: 8px 8px 0 0; transition-duration: 180ms; }
-@media (hover: hover) and (pointer: fine) {
-  .receive .sheet-close:hover:not(:disabled) { color: var(--text); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .receive .sheet-panel, .receive .sheet.is-open .sheet-panel { transition-duration: 0s; }
-}

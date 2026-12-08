@@ -19,6 +19,7 @@ import {
   landsDirectly,
   relayAnswers,
   relayCandidates,
+  relayFreeLegs,
   relayMinimum,
   relayXlmNeed,
 } from '@/lib/usdt0Relay';
@@ -128,6 +129,16 @@ test('a re-quoted bridge keeps to the commission rate the person saw', () => {
   assert.equal(bridgeQuoteHonours('19.4', 65, { feeAmount: '0', amountReceived: '20' }), false);
   assert.equal(bridgeQuoteHonours('19.4', 20_000, { feeAmount: '0', amountReceived: '19.4' }), false);
   assert.equal(bridgeQuoteHonours('x', 65, { feeAmount: '0', amountReceived: '19.4' }), false);
+});
+
+test('a relay charges the commission once, on the leg that runs first', () => {
+  // Leg 1 pays: the bridge and leg 3 after it go without.
+  assert.deepEqual(relayFreeLegs(true, true), { bridge: true, last: true });
+  assert.deepEqual(relayFreeLegs(true, false), { bridge: true, last: false });
+  // From USDT0 already here, leg 3 pays and the bridge into its deposit goes without.
+  assert.deepEqual(relayFreeLegs(false, true), { bridge: true, last: false });
+  // The bridge alone is one leg.
+  assert.deepEqual(relayFreeLegs(false, false), { bridge: false, last: false });
 });
 
 test('the XLM asked for covers the bridge fee, and the trustline when it is missing', () => {

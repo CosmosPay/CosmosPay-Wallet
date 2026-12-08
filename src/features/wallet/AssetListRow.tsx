@@ -1,5 +1,6 @@
 import { AssetLogo, NetworkLogo, assetMeta } from '@/ui/AssetLogo';
 import type { NumberFormat } from '@/lib/numberFormat';
+import type { TFn } from '@/lib/i18n';
 import type { AssetRow } from '@/lib/portfolio';
 import { isHomeCoin } from '@/lib/logos';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
@@ -20,6 +21,7 @@ export function AssetListRow({
   onClick,
   index = 0,
   num,
+  t,
 }: {
   row: AssetRow;
   chg?: number;
@@ -28,6 +30,8 @@ export function AssetListRow({
   index?: number;
   /** The app's number formatter (`store.num`). */
   num: NumberFormat;
+  /** The app's translator (`store.t`). */
+  t: TFn;
 }) {
   const m = assetMeta(row.code);
   const shownValue = useAnimatedNumber(row.value ?? 0);
@@ -70,6 +74,10 @@ export function AssetListRow({
         <span className="asset-row-amount">
           {num.amount(row.amount, 6)} {row.code}
         </span>
+        {/* A swap still on its way here (lib/pendingSwaps.ts): said beside the balance, never in it. */}
+        {!!row.pending && row.pending > 0 && (
+          <span className="asset-row-pending">{t('home.pendingIn', { amount: num.amount(row.pending, 6), code: row.code })}</span>
+        )}
       </span>
     </button>
   );
