@@ -145,7 +145,9 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   circle of `--ink` from where the pointer entered (`PrimaryButton`/`GhostButton` already do).
   Solid buttons fill with the canvas, outlined ones with the brand blue. Touch has no hover.
 - **Every move eases** (the user's rule): transitions and animations use the motion tokens in
-  `theme.css` (`--ease-out` in, `--ease-in` out, `--ease-in-out` between, `--dur-quick/base/slow`)
+  `theme.css` (`--ease-out` in, `--ease-in` out, `--ease-in-out` between, `--dur-quick/base/slow`;
+  a long move — a tab's page gliding in, the tabs' line — on `--ease-out-strong`, what it replaces
+  leaving on `--ease-in-strong`, never two pages locked together on one symmetric curve)
   — never a bare jump, never `linear` except a spinner's endless turn. A state change on a
   control (colour, border, check) transitions too; a theme flip cross-fades through
   `document.startViewTransition`. Setting `transition` on a button replaces the global press
@@ -158,10 +160,12 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   dropdowns and the centred dialog fade in place and close on that fade (`transitions` in
   `src/lib/motion.ts`).
   A sheet may adjust its own geometry under the query, never switch transitions or animations
-  off wholesale — `tests/unit/motion.test.ts` fails on that. Two moves stay on purpose (the
+  off wholesale — `tests/unit/motion.test.ts` fails on that. Three moves stay on purpose (the
   user's calls, 2026-12-08), each named back in its own sheet: a sheet from the bottom still
-  slides up and down (`src/styles/ui/sheet.css`), and the swap's flip arrows rotate in place on
-  the tap (`swap.css`).
+  slides up and down (`src/styles/ui/sheet.css`), the swap's flip arrows rotate in place on
+  the tap (`swap.css`), and a tab panel slides sideways to the new tab with the tabs' line
+  (`src/ui/TabSlides.tsx`, `tab-slides.css`, `tabs.css`; its keyframes are left out of the
+  block's fades).
 - **Every text colour is AA on `--bg` and on `--glass-bg`.** `--dimmer` is 3:1 and only for
   large figures and marks. Check new tokens with a contrast calculator before adding them.
 
@@ -193,7 +197,7 @@ soon"**: a feature that is not ready is switched off and hidden (`EARN_ENABLED`)
 | New | Replaces |
 | --- | --- |
 | `ui/ScreenHeader` — `h1` title, muted `desc`; its back arrow goes on the shell's fixed bar (`ui/ScreenBar`), top left | the deleted `BackBar` (back on the right) + `Desc` / `.desc` paragraphs |
-| `ui/Tabs` — a WAI-ARIA tablist on a line, the chosen tab on the brand blue (Home, Send, Receive, Markets) | pill strips of `<span onClick>` |
+| `ui/Tabs` — a WAI-ARIA tablist on a line, the chosen tab on the brand blue (Home, Send, Receive, Markets); the blue stretch slides to a new tab, and `ui/TabSlides` slides the panel with it (Home) | pill strips of `<span onClick>` |
 | `ui/ListRow` — ringed line icon, name and line, chevron; rows between lines | glyph rows in a grey card (`OpRow`, deleted) |
 | `ui/ChoiceCard` — whole-card option with icon, title, line, chevron | ad-hoc option buttons |
 | `ui/Segmented` — one question, two or three equal answers, one always chosen; a radio group with a sliding thumb | tabs or card pairs for a choice whose answer needs explaining before it is taken (`BackupChoice`) |

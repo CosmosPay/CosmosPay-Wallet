@@ -5,6 +5,7 @@ import { SurfaceToggle } from '@/features/wallet/SurfaceToggle';
 import { EnableReceivingCard } from '@/features/cosmospay/EnableReceivingCard';
 import { Spinner } from '@/ui/Spinner';
 import { Tabs } from '@/ui/Tabs';
+import { TabSlides } from '@/ui/TabSlides';
 import { AssetLogo, NetworkLogo, assetMeta } from '@/ui/AssetLogo';
 import {
   ChevronRightIcon,
@@ -223,101 +224,109 @@ export function Home({ store }: { store: WalletStore }) {
         />
 
         <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${tab}`} tabIndex={0} className="home-panel">
-          {tab === 'assets' && (
-            <>
-              <AssetToolbar
-                store={store}
-                query={query}
-                onQuery={setQuery}
-                filter={active}
-                onFilter={setFilter}
-                summaries={summaries}
-                total={total}
-                networkName={networkName}
-              />
-              {shown.length > 0 && (
-                <>
-                  {/* The table's heading on a PC window (home.css); the rows say it all on a phone. */}
-                  <div className="home-asset-head" aria-hidden="true">
-                    <span className="home-asset-head-asset">{t('home.col.asset')}</span>
-                    <span>{t('home.col.price')}</span>
-                    <span>{t('home.in24h')}</span>
-                    <span>{t('home.col.balance')}</span>
-                    <span>{t('home.col.value')}</span>
-                  </div>
-                  <div className="home-asset-list">
-                    {shown.map((r, i) => (
-                      <AssetListRow
-                        key={rowKey(r)}
-                        row={r}
-                        chg={store.prices[r.code]?.change24h}
-                        network={networkName(networkOf(r))}
-                        index={i}
-                        num={store.num}
-                        t={t}
-                        onClick={() => openRow(r)}
+          <TabSlides
+            order={HOME_TABS}
+            value={tab}
+            render={(shownTab) => (
+              <>
+                {shownTab === 'assets' && (
+                  <>
+                    <AssetToolbar
+                      store={store}
+                      query={query}
+                      onQuery={setQuery}
+                      filter={active}
+                      onFilter={setFilter}
+                      summaries={summaries}
+                      total={total}
+                      networkName={networkName}
+                    />
+                    {shown.length > 0 && (
+                      <>
+                        {/* The table's heading on a PC window (home.css); the rows say it all on a phone. */}
+                        <div className="home-asset-head" aria-hidden="true">
+                          <span className="home-asset-head-asset">{t('home.col.asset')}</span>
+                          <span>{t('home.col.price')}</span>
+                          <span>{t('home.in24h')}</span>
+                          <span>{t('home.col.balance')}</span>
+                          <span>{t('home.col.value')}</span>
+                        </div>
+                        <div className="home-asset-list">
+                          {shown.map((r, i) => (
+                            <AssetListRow
+                              key={rowKey(r)}
+                              row={r}
+                              chg={store.prices[r.code]?.change24h}
+                              network={networkName(networkOf(r))}
+                              index={i}
+                              num={store.num}
+                              t={t}
+                              onClick={() => openRow(r)}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    {shown.length === 0 && query.trim() !== '' && (
+                      <p className="home-asset-none">{t('home.noAssetMatch', { q: query.trim() })}</p>
+                    )}
+                    {/* A network with nothing on it: say so, and offer what makes it not empty. */}
+                    {shown.length === 0 && query.trim() === '' && activeSummary && (
+                      <div className="home-net-empty">
+                        <NetworkLogo network={activeSummary.id} size={44} />
+                        <p className="home-net-empty-text">
+                          {t(activeSummary.status === 'unknown' ? 'home.netUnreadable' : 'home.netEmpty', { network: networkName(activeSummary.id) })}
+                        </p>
+                        <button
+                          type="button"
+                          className="home-net-empty-btn"
+                          onClick={() => {
+                            store.setReceiveNet(activeSummary.id);
+                            store.setScreen('receive');
+                          }}
+                        >
+                          <ReceiveIcon />
+                          {t('home.receiveOn', { network: networkName(activeSummary.id) })}
+                        </button>
+                      </div>
+                    )}
+                    {/* Any network's asset can be added now (features/extras/AddAsset.tsx). */}
+                    <button type="button" onClick={() => store.setScreen('add-asset')} className="home-add">
+                      <span className="home-add-ring" aria-hidden="true">
+                        <PlusIcon />
+                      </span>
+                      {t('addAsset.title')}
+                    </button>
+                  </>
+                )}
+
+                {shownTab === 'activity' && (
+                  <>
+                    {store.activity.length === 0 && store.historyLoading ? (
+                      <div className="home-panel-wait">
+                        <Spinner tone="text" />
+                      </div>
+                    ) : (
+                      <ActivityList
+                        store={store}
+                        items={store.activity.slice(0, HOME_ACTIVITY_ROWS)}
+                        complete={store.activity.length <= HOME_ACTIVITY_ROWS}
                       />
-                    ))}
-                  </div>
-                </>
-              )}
-              {shown.length === 0 && query.trim() !== '' && (
-                <p className="home-asset-none">{t('home.noAssetMatch', { q: query.trim() })}</p>
-              )}
-              {/* A network with nothing on it: say so, and offer what makes it not empty. */}
-              {shown.length === 0 && query.trim() === '' && activeSummary && (
-                <div className="home-net-empty">
-                  <NetworkLogo network={activeSummary.id} size={44} />
-                  <p className="home-net-empty-text">
-                    {t(activeSummary.status === 'unknown' ? 'home.netUnreadable' : 'home.netEmpty', { network: networkName(activeSummary.id) })}
-                  </p>
-                  <button
-                    type="button"
-                    className="home-net-empty-btn"
-                    onClick={() => {
-                      store.setReceiveNet(activeSummary.id);
-                      store.setScreen('receive');
-                    }}
-                  >
-                    <ReceiveIcon />
-                    {t('home.receiveOn', { network: networkName(activeSummary.id) })}
-                  </button>
-                </div>
-              )}
-              {/* Any network's asset can be added now (features/extras/AddAsset.tsx). */}
-              <button type="button" onClick={() => store.setScreen('add-asset')} className="home-add">
-                <span className="home-add-ring" aria-hidden="true">
-                  <PlusIcon />
-                </span>
-                {t('addAsset.title')}
-              </button>
-            </>
-          )}
+                    )}
+                    {store.activity.length > HOME_ACTIVITY_ROWS && (
+                      <button type="button" onClick={() => store.setScreen('history')} className="link-btn home-more-link">
+                        {t('home.allActivity')}
+                      </button>
+                    )}
+                  </>
+                )}
 
-          {tab === 'activity' && (
-            <>
-              {store.activity.length === 0 && store.historyLoading ? (
-                <div className="home-panel-wait">
-                  <Spinner tone="text" />
-                </div>
-              ) : (
-                <ActivityList
-                  store={store}
-                  items={store.activity.slice(0, HOME_ACTIVITY_ROWS)}
-                  complete={store.activity.length <= HOME_ACTIVITY_ROWS}
-                />
-              )}
-              {store.activity.length > HOME_ACTIVITY_ROWS && (
-                <button type="button" onClick={() => store.setScreen('history')} className="link-btn home-more-link">
-                  {t('home.allActivity')}
-                </button>
-              )}
-            </>
-          )}
+                {shownTab === 'performance' && <HomeInsights store={store} rows={rows} total={total} networkName={networkName} />}
 
-          {tab === 'performance' && <HomeInsights store={store} rows={rows} total={total} networkName={networkName} />}
-
-          {tab === 'watchlist' && <Watchlist store={store} />}
+                {shownTab === 'watchlist' && <Watchlist store={store} />}
+              </>
+            )}
+          />
         </div>
       </div>
     </section>
