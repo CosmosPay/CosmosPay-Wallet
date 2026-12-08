@@ -44,8 +44,9 @@
   --glass-border: var(--line);
   /* Activity defines the shared border colour: fields, dividers, panels and controls
      all use --line. Legacy names remain aliases, never separate shades.
-     Keyboard focus and validation retain their semantic colours. */
-  --line: #2a2e39;
+     Keyboard focus and validation retain their semantic colours. Quiet on purpose (the
+     user's call, 2026-12-08: the lines were too invasive): a step above the surfaces, no more. */
+  --line: #1f222b;
   --line-strong: var(--line);
   --glass-soft-bg: var(--bg);
   --glass-soft-border: var(--line);
@@ -95,7 +96,7 @@
   --on-brand: #ffffff;
   --glass-bg: var(--bg);
   --glass-border: var(--line);
-  --line: #dcdfe6;
+  --line: #e7e9ee;
   --line-strong: var(--line);
   --glass-soft-bg: var(--bg);
   --glass-soft-border: var(--line);

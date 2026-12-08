@@ -137,19 +137,21 @@
   letter-spacing: -0.3px;
 }
 
-/* 44px round close in the outlined-button style (.btn-ghost): the 1.5px outline alone, and
-   on hover a neutral surface appears inside the existing target. */
+/* The close is the X alone, every sheet alike (the user's call, 2026-12-08: a framed X means
+   nothing and loads the panel): no outline and no fill, muted until hovered, on a 44px target. */
 .sheet-close {
   width: 44px;
   height: 44px;
   padding: 0;
   display: grid;
   place-items: center;
-  border: 1.5px solid var(--line);
+  border: 0;
+  border-radius: 4px !important;
   background: transparent;
-  color: var(--text);
+  color: var(--muted);
   cursor: pointer;
   flex-shrink: 0;
+  transition: color var(--dur-quick) var(--ease-out);
 }
 
 .sheet-close.ink:focus-visible {
@@ -159,7 +161,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .sheet-close.ink:hover:not(:disabled):not([aria-disabled='true']) {
-    border-color: var(--line);
+    color: var(--text);
   }
 }
 

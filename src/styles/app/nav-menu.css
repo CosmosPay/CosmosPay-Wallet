@@ -133,3 +133,23 @@
   margin: 10px 4px;
   flex-shrink: 0;
 }
+
+/* The drawer's close is the X alone, like every sheet's (src/styles/ui/sheet.css): no outline,
+   no fill, muted until hovered. */
+.nav-menu-close {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  transition: color var(--dur-quick) var(--ease-out);
+}
+
+.nav-menu-close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-menu-close:hover {
+    color: var(--text);
+  }
+}
