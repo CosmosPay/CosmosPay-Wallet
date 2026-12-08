@@ -300,19 +300,19 @@ export function Swap({ store }: { store: WalletStore }) {
   const payUsd = from?.priceUsd && amt > 0 ? usd(amt * from.priceUsd) : null;
   const getUsd = to?.priceUsd && shownOut ? usd(Number(shownOut) * to.priceUsd) : null;
   const rate = shownOut && amt > 0 ? Number(shownOut) / amt : null;
-  // Bridges chained with another leg are one product, Cosmos Hyperbridge (the user's call,
+  // Bridges chained with another leg are one product, Cosmos Starlane (the user's call,
   // 2026-12-07), charging one commission; a lone bridge keeps its own name.
   const venue =
     !route || route.kind === 'none'
       ? ''
       : fresh?.kind === 'relay'
         ? fresh.q.toUsdt0 || fresh.q.last
-          ? t('swapw.venue.hyperbridge')
+          ? t('swapw.venue.starlane')
           : t('swapw.venue.relay', { network: store.networkName(fresh.q.relay.chain) })
         : fresh?.kind === 'cctp'
           ? t('swapw.venue.cctp')
           : fresh?.kind === 'dexCctp'
-            ? t('swapw.venue.hyperbridge')
+            ? t('swapw.venue.starlane')
             : route.kind === 'near'
           ? t('swapw.venue.near')
           : route.kind === 'usdt0'

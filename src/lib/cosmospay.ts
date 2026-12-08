@@ -956,7 +956,7 @@ export interface CrossChainSwap {
 }
 
 /**
- * The earlier leg of a chained route (Cosmos Hyperbridge), the one that paid Cosmos's commission.
+ * The earlier leg of a chained route (Cosmos Starlane), the one that paid Cosmos's commission.
  * A later leg created with it charges none: the gateway checks it really continues that leg (same
  * account, asset and amount, or the deposit address the bridge pays) and refuses it otherwise,
  * never charging instead. On the shared public key it is named with its `publicToken`.
