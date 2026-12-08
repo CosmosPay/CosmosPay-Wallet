@@ -58,7 +58,7 @@
     "@tauri-apps/plugin-store": "^2.5.0",
     "@walletconnect/core": "2.26.1",
     "@walletconnect/utils": "2.26.1",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "bip39": "^3.1.2",
     "buffer": "^6.0.3",
     "country-flag-icons": "^1.6.20",
