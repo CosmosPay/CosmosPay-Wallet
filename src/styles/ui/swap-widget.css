@@ -181,9 +181,10 @@
   overflow-wrap: anywhere;
 }
 
+/* No dividers here (the user's call, 2026-12-08: too many lines): the rate, the toggle and the
+   detail rows are set apart by space alone, the same rhythm as the route and slippage above. */
 .swapw-quote {
-  margin-top: 16px;
-  border-block: 1px solid var(--line);
+  margin-top: 12px;
 }
 
 .swapw-quote-head {
@@ -305,17 +306,16 @@
   min-height: 0;
   overflow: hidden;
   margin: 0;
-  padding-inline: 4px;
+  padding: 0 4px 6px;
 }
 
 .swapw-rows > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
-  padding-block: 12px;
-  border-top: 1px solid var(--line);
+  padding-block: 6px;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .swapw-rows dt {

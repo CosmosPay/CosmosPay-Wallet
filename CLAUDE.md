@@ -346,7 +346,8 @@ beside the address.
 "you pay" / "you receive" panels with a token button naming its network, the flip on their seam,
 the quote following the inputs on its own (debounced, refreshed while it sits, quoted whatever
 the balance; an answer for stale inputs dropped), an estimate from NEAR Intents' prices before it,
-the rate (tap to invert; its arrows turn) with the details folded under it (they unfold; both move
+the rate (tap to invert; its arrows turn) with the details folded under it, no divider lines between
+them (they unfold; both move
 even with the system's reduced motion, the user's call, 2026-12-08), slippage in the header's gear
 (Auto, 0.5, 1, 2%) threaded through every quote AND its swap, and one button that says what is
 missing; quote errors show under it, never as toasts. The receive panel ends with the balance the
