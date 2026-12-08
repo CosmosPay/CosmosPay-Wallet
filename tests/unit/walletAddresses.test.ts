@@ -1,7 +1,8 @@
 /**
  * Registering the wallet's chain addresses (src/lib/walletAddresses.ts): the exact bytes the
- * keys sign, how the list is spelled and hashed, the signature each chain makes, and that a
- * list is sent once per change — never on every unlock, and never recorded when it failed.
+ * keys sign, how the list is spelled and hashed, the signature each chain makes, that a list
+ * is sent once per change — never on every unlock, and never recorded when it failed — and
+ * that it follows the diagnostics switch.
  *
  * The challenge is pinned as a literal, as the sign-in and backup ones are in signIn.test.ts:
  * the community server builds the same string in its own repository, nothing compiles the two
@@ -20,6 +21,7 @@ import { ApiRequestError } from '@/lib/apiError';
 import type { WalletAddressesBody } from '@/lib/cosmospay';
 import { evmAddressOf } from '@/lib/evmTx';
 import { finishMessage } from '@/lib/signIn';
+import { setTelemetryEnabled } from '@/lib/telemetry';
 import {
   addressListHash,
   addressListLines,
@@ -154,16 +156,23 @@ const BASE = 'https://gw.test/cosmos-api/v1/wallet';
 
 const ALL: ChainAddress[] = walletChainAddresses(stellarKey.publicKey(), { svm: SOL_ADDR, evm: EVM_ADDR });
 
-/** A run with stubbed keys and transport, counting what it opened and sent. */
+/**
+ * A run with stubbed keys and transport, counting what it opened and sent. Diagnostics read
+ * as on unless a test passes its own `enabled` (or `null` for the real switch).
+ */
 function harness(put: (body: WalletAddressesBody) => Promise<unknown> = async () => ({ status: 'updated' })) {
   const sent: WalletAddressesBody[] = [];
   const opened: AddressKeys[] = [];
-  const run = (addresses: readonly ChainAddress[] = ALL, over: { account?: string; base?: string } = {}) =>
+  const run = (
+    addresses: readonly ChainAddress[] = ALL,
+    over: { account?: string; base?: string; enabled?: (() => boolean) | null } = {},
+  ) =>
     registerWalletAddresses({
       account: over.account ?? stellarKey.publicKey(),
       addresses,
       base: over.base ?? BASE,
       now: () => new Date(AT),
+      ...(over.enabled === null ? {} : { enabled: over.enabled ?? (() => true) }),
       accessKey: async () => 'shared-public-key',
       keys: async () => {
         const keys = { stellar: stellarKey.secret(), solana: solanaSeed(), evm: evmSecret() };
@@ -286,6 +295,7 @@ test('a wallet that cannot open its keys is skipped, and asked again next time',
     account: stellarKey.publicKey(),
     addresses: ALL,
     base: BASE,
+    enabled: () => true,
     accessKey: async () => null,
     keys: async () => null,
     put: async () => assert.fail('nothing to send'),
@@ -307,4 +317,55 @@ test('two runs at once send once', async () => {
   release();
   assert.equal((await first).outcome, 'registered');
   assert.equal(h.sent.length, 1);
+});
+
+/* ----------------------------- the diagnostics switch ----------------------------- */
+
+test('diagnostics off: nothing is opened, sent or recorded', async () => {
+  setTelemetryEnabled(false);
+  try {
+    const h = harness();
+    const res = await h.run(ALL, { enabled: null }); // the real switch
+    assert.equal(res.outcome, 'disabled');
+    assert.equal(h.sent.length, 0);
+    assert.equal(h.opened.length, 0, 'no key is opened while diagnostics are off');
+    assert.equal(localStorage.getItem(ADDRESSES_REGISTERED_KEY), null);
+  } finally {
+    setTelemetryEnabled(true);
+  }
+});
+
+test('turned back on: the next run (the next unlock) registers', async () => {
+  const h = harness();
+  setTelemetryEnabled(false);
+  assert.equal((await h.run(ALL, { enabled: null })).outcome, 'disabled');
+  setTelemetryEnabled(true);
+  assert.equal((await h.run(ALL, { enabled: null })).outcome, 'registered');
+  assert.equal(h.sent.length, 1);
+  assert.equal((await h.run(ALL, { enabled: null })).outcome, 'unchanged');
+});
+
+test('turned off while the keys were being opened: nothing is sent, nothing recorded, the keys are zeroed', async () => {
+  let on = true;
+  const sent: WalletAddressesBody[] = [];
+  const keys = { stellar: stellarKey.secret(), solana: solanaSeed(), evm: evmSecret() };
+  const res = await registerWalletAddresses({
+    account: stellarKey.publicKey(),
+    addresses: ALL,
+    base: BASE,
+    enabled: () => on,
+    accessKey: async () => null,
+    keys: async () => {
+      on = false; // the person flips the switch while the vault is being read
+      return keys;
+    },
+    put: async (body) => {
+      sent.push(body);
+      return {};
+    },
+  });
+  assert.equal(res.outcome, 'disabled');
+  assert.equal(sent.length, 0);
+  assert.equal(localStorage.getItem(ADDRESSES_REGISTERED_KEY), null);
+  assert.ok(keys.solana.every((b) => b === 0) && keys.evm.every((b) => b === 0));
 });

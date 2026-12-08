@@ -332,7 +332,6 @@ import {
   hasFreshOwnership,
   report,
   reportError,
-  setTelemetryEnabled,
   telemetryConsentDefault,
   telemetryEnabled,
   telemetryInstallId,
@@ -1713,7 +1712,7 @@ export function useWalletStore() {
           // wallet is landed, so the profile records the answer at creation and the very
           // first event this wallet could report is already covered by it.
           const consents = { metricsOptIn: draftMetricsOptIn, promoOptIn: draftPromoOptIn };
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
           const doors: string | BackupDoors = passkeyDoor
             ? { passkey: { id: passkeyDoor.credentialId, secret: passkeyDoor.backup } }
             : password;
@@ -1808,7 +1807,7 @@ export function useWalletStore() {
         // so the event that announces the wallet is itself covered by the answer the user
         // just gave. The sign-in branch above does the same with the same drafts; both
         // paths show the box, neither writes an answer nobody saw. See lib/telemetry.ts.
-        setTelemetryEnabled(draftMetricsOptIn);
+        setDiagnostics(draftMetricsOptIn);
         // That a wallet now exists, and nothing about it: no address, no name, no email.
         // `added` separates a second wallet from a first run — the two have very
         // different completion rates and only one of them is onboarding.
@@ -1833,7 +1832,7 @@ export function useWalletStore() {
         setBusy(false);
       }
     },
-    [draftAccount, draftMnemonic, draftHasMnemonic, draftName, draftBirthdate, draftEmail, draftGender, draftMetricsOptIn, draftPromoOptIn, addingWallet, session, deviceAuthPublic, signInDraft, createFromSignIn, profileEmailProof, network, t, flash],
+    [draftAccount, draftMnemonic, draftHasMnemonic, draftName, draftBirthdate, draftEmail, draftGender, draftMetricsOptIn, draftPromoOptIn, addingWallet, session, deviceAuthPublic, signInDraft, createFromSignIn, profileEmailProof, network, setDiagnostics, t, flash],
   );
 
   /* ----------------------------- unlock --------------------------- */
@@ -2902,7 +2901,13 @@ export function useWalletStore() {
    * can move value. Only when the list changed since the server last accepted it for this
    * account; the lib checks that before the vault is opened at all.
    *
-   * Four gates before anything is derived:
+   * Five gates before anything is derived:
+   *  - **Diagnostics on.** Registering the addresses is part of diagnostics (the product
+   *    owner's call, 2026-12-08), so it runs only while `telemetryEnabled()` — read here
+   *    and again by the lib at the moment it would send. Turning diagnostics off stops
+   *    every later registration (what the server already has stays: there is no route to
+   *    remove it); turning them back on re-runs this (`diagnostics` is a dependency), and a
+   *    later unlock does too. Not marked as tried while off, so it is not lost for the session.
    *  - **An account on the server.** The addresses hang off the account a sign-in made
    *    (`cosmosPayEnabled`, or a cloud backup); a wallet the server never heard of has
    *    nothing to attach them to.
@@ -2921,6 +2926,7 @@ export function useWalletStore() {
     if (!entry || !live || live.walletId !== entry.id) return;
     if (!entry.cosmosPayEnabled && !entry.cloudBackup) return;
     if (entry.rekey || entry.networkAddresses?.v !== NETWORK_ADDRESSES_VERSION) return;
+    if (!telemetryEnabled()) return;
     const byKind = entry.networkAddresses.byKind;
     if (addressesTriedRef.current.session !== live) addressesTriedRef.current = { session: live, tried: new Set() };
     const tried = addressesTriedRef.current.tried;
@@ -2957,8 +2963,10 @@ export function useWalletStore() {
       });
       // A lock mid-way is not a failure worth a report; either way a later unlock retries.
       if (outcome === 'failed' && epoch === sessionEpochRef.current) reportError(EVENT.addressesFailed, error);
+      // Turned off while the keys were opened: nothing was sent, so let a later run try.
+      if (outcome === 'disabled') tried.delete(attempt);
     })().catch(() => {});
-  }, [metaEntry, rawSession, network, guardSession]);
+  }, [metaEntry, rawSession, network, diagnostics, guardSession]);
 
   /** Dismiss the code prompt (user changes their mind). */
   const cancelLink = useCallback(() => setCosmosLink(null), []);
@@ -5655,7 +5663,7 @@ export function useWalletStore() {
           // every other network uses the new key's own address instead (`addressOn`).
           const rekey: Rekey = { passphrase: network.passphrase, keyAddress: fresh.publicKey };
           const vk = await deriveVaultKey(password, newKdfParams());
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
           // Sealed WITH the account: the new key's own address is not the account any more,
           // and `openBackup` on the next device checks the box against the account address
           // the server hands back. Without it, the backup of a recovered wallet never opens.
@@ -5721,7 +5729,7 @@ export function useWalletStore() {
       });
       return outcome.ran ? outcome.value : false;
     },
-    [signInDraft, recoverable, network, exclusive, landSignedInWallet, fileRecovery, noteBackupRecovery, draftMetricsOptIn, draftPromoOptIn, flash, t],
+    [signInDraft, recoverable, network, exclusive, landSignedInWallet, fileRecovery, noteBackupRecovery, draftMetricsOptIn, draftPromoOptIn, setDiagnostics, flash, t],
   );
 
   /** Browse on-chain liquidity pools (Horizon proxy). Returns [] on error / not enabled. */
@@ -7490,7 +7498,7 @@ export function useWalletStore() {
             await enrolPasskeyUnlock(door.secrets, door.devicePassword);
             vk = await deriveVaultKey(door.devicePassword, newKdfParams());
           } else vk = await deriveVaultKey(password, newKdfParams());
-          if (draft.purpose === 'onboarding') setTelemetryEnabled(consents.metricsOptIn);
+          if (draft.purpose === 'onboarding') setDiagnostics(consents.metricsOptIn);
           entry = await landSignedInWallet({
             // Only the two fields the vault stores: the box may also carry the account a
             // recovered wallet recorded, and that belongs on the WalletEntry (as its
@@ -7557,6 +7565,7 @@ export function useWalletStore() {
       noteBackupRecovery,
       flashPasskey,
       passkey,
+      setDiagnostics,
       errLine,
       flash,
       t,
@@ -7639,7 +7648,7 @@ export function useWalletStore() {
           // On a first run the new password is this device's too, exactly as a restore does
           // (with a passkey, the generated one it holds).
           const vk = draft.purpose === 'onboarding' ? await deriveVaultKey(password, newKdfParams()) : live!.vaultKey;
-          if (draft.purpose === 'onboarding') setTelemetryEnabled(consents.metricsOptIn);
+          if (draft.purpose === 'onboarding') setDiagnostics(consents.metricsOptIn);
           const entry = await landSignedInWallet({
             secret: { secret: secret.secret, mnemonic: secret.mnemonic },
             publicKey: backup.stellarAddress,
@@ -7693,6 +7702,7 @@ export function useWalletStore() {
       landSignedInWallet,
       restoreOtherBackups,
       settleSignIn,
+      setDiagnostics,
       errLine,
       flash,
       t,
@@ -7768,7 +7778,7 @@ export function useWalletStore() {
           await enrolPasskeyUnlock(secrets, devicePassword);
           enrolled = true;
           vk = await deriveVaultKey(devicePassword, newKdfParams());
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
         } else vk = live!.vaultKey;
         entry = await landSignedInWallet({
           secret: { secret: secret.secret, mnemonic: secret.mnemonic },
@@ -7838,6 +7848,7 @@ export function useWalletStore() {
     noteBackupRecovery,
     flashPasskey,
     passkey,
+    setDiagnostics,
     flash,
     t,
   ]);

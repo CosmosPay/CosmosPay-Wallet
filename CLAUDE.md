@@ -998,9 +998,12 @@ gate (internal ownership proofs, like the backup), for a wallet the server has a
 and that is not re-keyed, and only when the list changed since the server last accepted it
 (`cosmos.walletAddresses` keeps the hash per server and account, so an unchanged list opens no
 key). A failure records nothing and a later unlock tries again; an older server's 404/501 is
-"not available yet" and says nothing. It does not read the diagnostics switch — the product
-owner chose the two separately, and the addresses are public ones of an account the server
-already holds — so `STORE_LISTING.md` discloses it on its own line.
+"not available yet" and says nothing. **It is part of diagnostics** (the product owner's call,
+2026-12-08): it runs only while `telemetryEnabled()`, read when a registration would run and
+again right before it sends, so it is on by default for a new wallet and stops when the person
+turns diagnostics off. What the server already holds stays (there is no route to remove it);
+turning diagnostics back on registers again. `STORE_LISTING.md` discloses it inside the
+diagnostics line, and Firefox's `financialAndPaymentInfo` stays optional for that reason.
 - **A finished sign-in lives in memory.** Its session token can create an account; the store
   keeps it in `signInDraft` for as long as the screen that uses it and exposes a summary to
   components, never the token or the box.
@@ -1823,7 +1826,10 @@ Four rules, and none of them is style:
   `cosmos.telemetry` value reads as off): it was set up when the published default was off,
   and switching it on without showing the box would make that statement false. A stored
   'off' is never turned on by anything but the person, and adding a wallet starts the box at
-  the device's own answer, so an untouched box changes nothing. **Both onboarding paths have
+  the device's own answer, so an untouched box changes nothing. The same switch governs the
+  registration of the wallet's chain addresses (below, under signing in): off stops it too.
+  The onboarding writes the answer through `setDiagnostics`, so Settings shows it at once.
+  **Both onboarding paths have
   to show the box**, and that is the part that was wrong once: the seed path asks on
   `profile-setup`, and the social path of the time — which skipped that screen, because the
   provider supplied the name and the email — asked nowhere, so its wallets were created with

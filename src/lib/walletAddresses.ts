@@ -24,6 +24,15 @@
  * transaction can begin with, so they never pass through the signing gate: nothing is asked
  * of the person, and nothing here can move value.
  *
+ * ## Part of diagnostics
+ *
+ * The product owner's call (2026-12-08): registering the addresses follows the diagnostics
+ * switch (`telemetryEnabled` in `lib/telemetry.ts`), read at the moment a registration
+ * would run and again right before it sends. Diagnostics are on by default for a new wallet,
+ * so a new wallet registers; a person who turns them off stops every later registration.
+ * What the server already holds stays there — there is no route to remove it — and turning
+ * diagnostics back on registers again on the next run.
+ *
  * ## Once per change
  *
  * The device keeps, per server and account, the hash of the list the server last accepted
@@ -43,6 +52,7 @@ import { toChecksumAddress } from '@/lib/evmChecksum';
 import { personalSignDigest, signEvmDigest } from '@/lib/evmDapp';
 import { signChallenge } from '@/lib/signIn';
 import { storageGet, storageSet } from '@/lib/storage';
+import { telemetryEnabled } from '@/lib/telemetry';
 import type { NetworkAddresses } from '@/constants/networks';
 import {
   ADDRESSES_REGISTERED_KEY,
@@ -183,13 +193,14 @@ const inFlight = new Set<string>();
 
 /**
  * - `registered`: the server accepted the list, and the device recorded it.
+ * - `disabled`: diagnostics are off; nothing was opened, sent or recorded.
  * - `unchanged`: the server already has this list; nothing was opened or sent.
  * - `skipped`: the wallet cannot prove its account (`keys` returned null).
  * - `busy`: the same registration is already under way.
  * - `unavailable`: the server has no such route yet (404/501). Nothing recorded.
  * - `failed`: anything else. Nothing recorded; a later unlock tries again.
  */
-export type AddressesOutcome = 'registered' | 'unchanged' | 'skipped' | 'busy' | 'unavailable' | 'failed';
+export type AddressesOutcome = 'registered' | 'disabled' | 'unchanged' | 'skipped' | 'busy' | 'unavailable' | 'failed';
 
 /**
  * Register `addresses` for `account` when the server does not have this list yet. Never
@@ -204,11 +215,15 @@ export async function registerWalletAddresses(input: {
   keys: () => Promise<AddressKeys | null>;
   /** The shared public key, as the backup call presents it. */
   accessKey: () => Promise<string | null>;
+  /** The diagnostics switch. A seam for the tests; the default is the real one. */
+  enabled?: () => boolean;
   /** Seams for the tests; the defaults are the real ones. */
   base?: string;
   now?: () => Date;
   put?: (body: WalletAddressesBody, accessKey: string | null) => Promise<unknown>;
 }): Promise<{ outcome: AddressesOutcome; error?: unknown }> {
+  const enabled = input.enabled ?? telemetryEnabled;
+  if (!enabled()) return { outcome: 'disabled' };
   const list = input.addresses.map(canonical).sort((a, b) => (line(a) < line(b) ? -1 : line(a) > line(b) ? 1 : 0));
   const listHash = addressListHash(list);
   const key = registrationKey(input.base ?? walletApiBase(), input.account);
@@ -234,6 +249,9 @@ export async function registerWalletAddresses(input: {
     };
     signed.solana?.fill(0);
     signed.evm?.fill(0);
+    // Read again at the moment it would send: the keys were opened across awaits, and a
+    // switch turned off meanwhile must not be answered with one last registration.
+    if (!enabled()) return { outcome: 'disabled' };
     await (input.put ?? putWalletAddresses)(body, await input.accessKey());
     const record = await readRecord();
     record[key] = listHash;

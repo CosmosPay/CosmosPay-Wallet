@@ -275,9 +275,9 @@ for (const [code, l] of Object.entries(LOCALES)) {
  *   id, address and photographs of an identity document and the holder's face
  *   (`createReceiver`, `uploadKycDoc` in `src/lib/cosmospay.ts`).
  * - `financialAndPaymentInfo` — the same flow registers a bank account, and swaps,
- *   liquidity and payouts go through the gateway with amounts attached. A wallet with a
- *   Cosmos Pay account also registers its public Stellar, Solana, Monad and Arc addresses
- *   (`src/lib/walletAddresses.ts`), with no switch of its own.
+ *   liquidity and payouts go through the gateway with amounts attached. While diagnostics are
+ *   on, a wallet with a Cosmos Pay account also registers its public Stellar, Solana, Monad
+ *   and Arc addresses (`src/lib/walletAddresses.ts`) — optional, behind the same switch.
  * - `technicalAndInteraction` — the diagnostics in `src/lib/telemetry.ts`: errors, screen
  *   views, request timings and the operations the wallet built, sent to Cosmos Pay while the
  *   person leaves it on (onboarding's box starts checked for a new wallet; Settings → Privacy

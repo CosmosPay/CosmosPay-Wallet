@@ -50,6 +50,9 @@
  * again would make the statement it was installed under false. A stored 'off' is never
  * turned back on by anything but the person.
  *
+ * The same switch governs the registration of the wallet's chain addresses
+ * (`lib/walletAddresses.ts`), which reads {@link telemetryEnabled} before it runs.
+ *
  * `settings.diagnostics` flips it afterwards, and every entry point below reads
  * {@link OPT_OUT_KEY} first. Turning it off drops what is already queued rather than
  * keeping it for later — an opt-out that still sends the last few minutes is not one.
