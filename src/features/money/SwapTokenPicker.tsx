@@ -17,7 +17,7 @@ const MAX_ROWS = 250;
  * The swap form's "select a token" sheet (the developer platform's TokenPicker): every token the
  * side can take, on every network, with a search over symbol, network, issuer and address; the
  * ones the wallet holds first, with what it holds, then the rest. On the pay side a held row leads
- * with what can be paid (a coin keeps its reserve) and says the total under it when the two differ.
+ * with what can be paid (a coin keeps its reserve) and its total under it, on every row alike.
  * A sheet from the bottom on a
  * phone; on a PC window a dialog in the middle, like the platform's — the list is long, a panel
  * under a button would not hold it.
@@ -40,7 +40,7 @@ export function SwapTokenPicker({
   tokens: readonly SwapToken[];
   selectedKey: string | null;
   heldOf: (t: SwapToken) => string | null;
-  /** The pay side: what each held token can pay, shown before its total. */
+  /** The pay side: what each held token can pay, shown over its total. */
   spendableOf?: (t: SwapToken) => string | null;
   networkName: (id: NetworkId) => string;
   onPick: (t: SwapToken) => void;
@@ -85,7 +85,7 @@ export function SwapTokenPicker({
         {amount !== null && (
           <span className="swapw-pick-amounts">
             <span className="swapw-pick-bal">{free ?? amount}</span>
-            {free !== null && free !== amount && <span className="swapw-pick-total">{amount}</span>}
+            {free !== null && <span className="swapw-pick-total">{amount}</span>}
           </span>
         )}
         <span className="swapw-pick-check" aria-hidden="true">

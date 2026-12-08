@@ -351,7 +351,7 @@ even with the system's reduced motion, the user's call, 2026-12-08), slippage in
 (Auto, 0.5, 1, 2%) threaded through every quote AND its swap, and one button that says what is
 missing; quote errors show under it, never as toasts. The receive panel ends with the balance the
 swap leaves (`balanceAfterSwap`; none when that balance was never read), and the pay side's list
-leads each held token with what it can pay and its total under it when the two differ. Routes are `lib/swapCatalog.ts` (the platform's
+leads each held token with what it can pay and its total under it, small, on every row. Routes are `lib/swapCatalog.ts` (the platform's
 catalogue, unit-tested): Stellar DEX / Jupiter / Kuru Flow within Stellar, Solana, Monad; NEAR
 Intents across networks or within any network without a market. The wallet PAYS only from networks
 it signs on (off the three markets, only the coin or a registry token — `sendNetworkTransfer`'s

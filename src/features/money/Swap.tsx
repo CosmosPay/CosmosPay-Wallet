@@ -120,7 +120,7 @@ export function Swap({ store }: { store: WalletStore }) {
     const reserve = LEGACY(tk.chain) ? NATIVE_RESERVE[tk.chain] : SEND_FEE_RESERVE[tk.chain] ?? 0n;
     return Math.max(0, n - (parseFloat(fromMinorUnits(reserve, tk.decimals) ?? '0') || 0));
   };
-  // The pay side's list leads with what can be paid; what is held follows it when the two differ.
+  // The pay side's list leads with what can be paid, and what is held under it.
   const spendableOf = (tk: SwapToken) => (heldOf(tk) === null ? null : nf.amount(spendable(tk), 6));
 
   // The pair: XLM to USDC on Stellar by default — the one that works on both networks — or the
