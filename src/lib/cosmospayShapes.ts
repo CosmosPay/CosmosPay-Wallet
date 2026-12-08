@@ -116,7 +116,34 @@ export const CrossChainSwapShape = object({
   recipient: str,
   refundTo: str,
   timeEstimateSeconds: num,
+  publicToken: optional(str),
 });
+
+/** The account's cross-chain swaps, newest first: only the fields the Activity list reads. */
+export const CrossChainSwapListShape = object({
+  data: arrayOf(
+    object({
+      id,
+      status: str,
+      originChain: str,
+      originAsset: str,
+      destinationChain: str,
+      destinationAsset: str,
+      amountIn: amount,
+      amountOutEstimated: amount,
+      amountOut: nullable(str),
+      depositTxHash: nullable(str),
+      createdAt: str,
+    }),
+  ),
+});
+
+/**
+ * A cross-chain swap read back for its status (`GET /v1/cross-chain-swaps/{id}`): the id it was
+ * asked by and the status word are all the wallet acts on. An unknown status reads as still on
+ * its way (`pendingSwapSettled`), so the word itself is not pinned to today's list.
+ */
+export const CrossChainSwapStatusShape = object({ id, status: str });
 
 /* ------------------------------ USDT0 bridge ----------------------------- */
 
@@ -157,6 +184,9 @@ export const Usdt0TransferShape = object({
   publicToken: optional(str),
 });
 
+/** A USDT0 transfer read back for its status (`GET /v1/usdt0/transfers/{id}`), as above. */
+export const Usdt0TransferStatusShape = object({ id, status: str });
+
 /** The submit's answer: the outcome on top, the transfer under `transfer`. */
 export const Usdt0SubmitResultShape = object({
   submitted: bool,
@@ -164,6 +194,56 @@ export const Usdt0SubmitResultShape = object({
   txHash: optional(str),
   reason: optional(str),
   transfer: object({ id, amountSent: amount, amountReceived: amount }),
+});
+
+/* ------------------------------ USDC bridge ------------------------------ */
+
+/**
+ * A USDC transfer's quote. The figures the guard reads (`amount`, `feeAmount`, `maxFee`) are
+ * asserted to be amounts; the guard's bounds still come from the screen that rendered this.
+ */
+export const CctpQuoteShape = object({
+  to: str,
+  domain: num,
+  amount,
+  feeBps: num,
+  feeAmount: amount,
+  amountBurned: amount,
+  maxFee: amount,
+  amountReceived: amount,
+  minFinalityThreshold: num,
+  recipientSetup: bool,
+  timeEstimateSeconds: num,
+});
+
+/** A built transfer: the quote's fields, the unsigned `xdr`, and what it names. */
+export const CctpTransferShape = object({
+  to: str,
+  domain: num,
+  amountBurned: amount,
+  maxFee: amount,
+  amountReceived: amount,
+  recipientSetup: bool,
+  xdr,
+  txHash: str,
+  submitToken: str,
+});
+
+/** The submit's answer: where the transaction stands on the ledger. */
+export const CctpSubmitResultShape = object({
+  hash: str,
+  status: str,
+  ledger: nullable(num),
+  error: nullable(str),
+});
+
+/** Where a transfer stands after the burn: the attestation, then the mint on the destination. */
+export const CctpTransferStatusShape = object({
+  hash: str,
+  status: str,
+  forwardTxHash: nullable(str),
+  destinationTxHash: nullable(str),
+  amountReceived: nullable(amount),
 });
 
 /* ------------------------- backup recovery shares ------------------------ */

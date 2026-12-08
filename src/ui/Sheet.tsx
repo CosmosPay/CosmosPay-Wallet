@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type TransitionEvent } from 'react';
 import { cx } from '@/lib/cx';
+import { transitions } from '@/lib/motion';
 import '@/styles/ui/sheet.css';
 
 type Phase = 'closed' | 'mounting' | 'open' | 'closing';
@@ -16,8 +17,9 @@ type Phase = 'closed' | 'mounting' | 'open' | 'closing';
  * a phone paints is the starting position. Opening with a keyframe animation in the same
  * frame as `showModal()` let a slow device drop the front of the slide, and the sheet
  * seemed to just appear. Closing removes `is-open`, and the dialog really closes when that
- * transition ends. Closing returns focus to whatever opened the sheet (the dialog's own focus
- * restoration). The child marked `data-autofocus` gets focus on open.
+ * transition ends: the slide, or with the system's reduced motion the fade that replaces it.
+ * Closing returns focus to whatever opened the sheet (the dialog's own focus restoration).
+ * The child marked `data-autofocus` gets focus on open.
  *
  * The children are always rendered (the closed dialog paints nothing): mounting them on
  * open put their render, layout and first paint into the very frames the slide needed,
@@ -49,10 +51,12 @@ export function Sheet({
     }
     setPhase((p) => {
       if (p === 'closed' || p === 'closing') return p;
-      // No transition to wait for (the engine has none, or it is switched off): close now,
-      // or the dialog would never close.
+      // No transition to wait for (the engine has none, or it is switched off), or the panel
+      // never left its parked place (closed within the two frames before `is-open`, or in a
+      // tab whose frames are paused): close now, or the dialog would stay up, unseen, and the
+      // page behind it inert.
       const el = panel.current;
-      if (!el || parseFloat(getComputedStyle(el).transitionDuration) === 0) {
+      if (p === 'mounting' || !el || !transitions(el, 'transform', 'opacity')) {
         ref.current?.close();
         return 'closed';
       }
@@ -84,8 +88,8 @@ export function Sheet({
   }, [phase]);
 
   const finish = (e: TransitionEvent<HTMLDivElement>) => {
-    // Only the panel's own slide; the controls inside it transition too.
-    if (e.target !== panel.current || e.propertyName !== 'transform' || phase !== 'closing') return;
+    // Only the panel's own slide or fade; the controls inside it transition too.
+    if (e.target !== panel.current || (e.propertyName !== 'transform' && e.propertyName !== 'opacity') || phase !== 'closing') return;
     ref.current?.close();
     setPhase('closed');
   };

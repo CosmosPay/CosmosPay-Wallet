@@ -26,23 +26,31 @@ const FEE_TITLES: Record<string, string> = { liquidity: 'history.feeLiquidity', 
 export function HistoryRow({ item, store, index = 0, dense = false }: { item: HistoryOp; store: WalletStore; index?: number; dense?: boolean }) {
   const t = store.t;
   const [copied, copy] = useCopied();
-  const url = explorerTxUrl(store.network, item.hash);
+  // A row the wallet recorded carries its own network's link; Stellar's rows get Stellar's.
+  const url = item.explorer !== undefined ? item.explorer : explorerTxUrl(store.network, item.hash);
   const time = new Date(item.createdAt).toLocaleTimeString(store.locale, { hour: '2-digit', minute: '2-digit' });
   const amount = store.num.amount(parseFloat(item.amount || '0'), 4);
   const title =
     item.kind === 'fee' ? t(FEE_TITLES[item.feeKind ?? ''] ?? 'history.fee') : t(TITLES[item.kind] ?? 'history.other');
   const inbound = item.kind === 'received' || item.kind === 'create';
   const outbound = item.kind === 'sent' || item.kind === 'fee';
-  // A swap nets in, so it signs '+'; fees are money out.
+  // A swap nets in, so it signs '+'; fees are money out. An output still estimated reads "≈".
   const sign = item.kind === 'swap' || inbound ? '+' : outbound ? '−' : '';
-  const amountText = item.amount || item.kind === 'swap' ? `${sign}${amount} ${item.code}` : '';
+  const amountText = item.amount || item.kind === 'swap' ? `${item.estimated ? '≈ ' : ''}${sign}${amount} ${item.code}` : '';
   const who = item.counterparty;
-  const sub =
+  // Where it happened, when that is not Stellar alone: "Ethereum → Stellar", or the one network.
+  const from = item.fromNetwork ?? item.network;
+  const to = item.toNetwork ?? item.network;
+  const where =
+    from && to && from !== to ? `${store.networkName(from)} → ${store.networkName(to)}` : from && from !== 'stellar' ? store.networkName(from) : '';
+  const base =
     item.kind === 'swap'
       ? `${item.fromCode} → ${item.code}`
       : who
         ? t(inbound ? 'history.from' : 'history.to', { who: shortAddr(who, 6, 4) })
         : '';
+  const sub = [base, where].filter(Boolean).join(' · ');
+  const state = item.status ? t(item.status === 'pending' ? 'history.pending' : 'history.refunded') : null;
   // A commission has its own mark; a failed operation always carries the danger tone.
   const isFee = item.kind === 'fee';
   const tone = item.failed ? 'is-failed' : item.kind === 'swap' ? 'is-swap' : inbound ? 'is-in' : isFee ? 'is-fee' : 'is-out';
@@ -58,9 +66,14 @@ export function HistoryRow({ item, store, index = 0, dense = false }: { item: Hi
           <ExternalLink href={url} className="activity-title activity-link">
             {title}
             {item.failed && <span className="activity-failed"> · {t('history.failed')}</span>}
+            {state && <span className="activity-state"> · {state}</span>}
           </ExternalLink>
         ) : (
-          <span className="activity-title">{title}</span>
+          <span className="activity-title">
+            {title}
+            {item.failed && <span className="activity-failed"> · {t('history.failed')}</span>}
+            {state && <span className="activity-state"> · {state}</span>}
+          </span>
         )}
         {sub && (
           <span className="activity-sub">

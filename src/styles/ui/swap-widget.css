@@ -18,19 +18,28 @@
 
 }
 
+/* Tight inside (the user's call, 2026-12-08: too much air between the label, the amount and the
+   lines under it); the edge on the seam keeps the room the flip covers there. */
 .swapw-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
-  padding: 16px 20px 24px;
+  padding: 14px 20px 20px;
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--bg);
+  transition: border-color var(--dur-quick) var(--ease-out);
+}
+
+/* The panel shows where the typing goes: its line brightens, and the amount draws no box of
+   its own inside it (the user's call: a ring around the figure looked wrong). */
+.swapw-panel:has(.swapw-amount:focus-visible) {
+  border-color: var(--muted);
 }
 
 .swapw-panel.is-get {
-  padding: 24px 20px 16px;
+  padding: 20px 20px 14px;
 }
 
 .swapw-panel-top {
@@ -51,13 +60,13 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  gap: 0;
 }
 
 .swapw-amount {
   width: 100%;
   min-width: 0;
-  height: 48px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -79,8 +88,7 @@
 }
 
 .swapw-amount:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 4px;
+  outline: none;
 }
 
 .swapw-amount.is-invalid {
@@ -90,7 +98,7 @@
 .swapw-amount.is-out {
   display: block;
   height: auto;
-  min-height: 48px;
+  min-height: 44px;
   overflow-wrap: anywhere;
 }
 
@@ -103,10 +111,10 @@
 }
 
 .swapw-usd {
-  min-height: 20px;
+  min-height: 18px;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
@@ -116,7 +124,7 @@
   flex-shrink: 0;
   gap: 12px;
   max-width: 65%;
-  min-height: 52px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -135,13 +143,13 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  gap: 3px;
-  line-height: 1.3;
+  gap: 1px;
+  line-height: 1.2;
 }
 
 .swapw-token-sym {
   overflow: hidden;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -167,10 +175,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 44px;
+  min-height: 32px;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
@@ -179,9 +187,10 @@
   overflow-wrap: anywhere;
 }
 
+/* No dividers here (the user's call, 2026-12-08: too many lines): the rate, the toggle and the
+   detail rows are set apart by space alone, the same rhythm as the route and slippage above. */
 .swapw-quote {
-  margin-top: 16px;
-  border-block: 1px solid var(--line);
+  margin-top: 12px;
 }
 
 .swapw-quote-head {
@@ -190,7 +199,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 12px;
-  padding: 4px;
+  padding: 0 4px;
 }
 
 .swapw-rate {
@@ -213,11 +222,17 @@
   cursor: pointer;
 }
 
+/* The arrows turn half a circle each time the rate is read the other way round. */
 .swapw-rate svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
   color: var(--muted);
+  transition: transform var(--dur-base) var(--ease-in-out);
+}
+
+.swapw-rate svg.is-turned {
+  transform: rotate(180deg);
 }
 
 .swapw-quote-toggle {
@@ -225,6 +240,8 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  /* a 44px target that takes 36px of the line, so the folded details leave no gap under it */
+  margin-block: -4px;
   padding: 8px 0;
   border: 0;
   background: transparent;
@@ -239,40 +256,75 @@
   flex-shrink: 0;
   width: 16px;
   height: 16px;
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-base) var(--ease-in-out);
 }
 
 .swapw-quote-chev.is-open {
   transform: rotate(180deg);
 }
 
+/* The details unfold: the rows open their height while they fade in, and fold away fading out
+   first. Visibility follows at the end of the fold, so a folded row is out of the tab order. */
 .swapw-quote-body {
   display: grid;
   grid-template-rows: 0fr;
+  opacity: 0;
   visibility: hidden;
-  transition: grid-template-rows 0.2s ease, visibility 0.2s ease;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-in-out),
+    opacity var(--dur-quick) var(--ease-in),
+    visibility 0s var(--dur-base);
 }
 
 .swapw-quote.is-open .swapw-quote-body {
   grid-template-rows: 1fr;
+  opacity: 1;
   visibility: visible;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-in-out),
+    opacity var(--dur-base) var(--ease-out) 60ms,
+    visibility 0s;
+}
+
+/* Both still move with the system's reduced motion on (the user's call, 2026-12-08: they asked for
+   the fold and the turn, on a system with it on): a small move the tap asked for, in place. Named
+   with !important so no reduced-motion rule that narrows or drops transitions reaches them. */
+@media (prefers-reduced-motion: reduce) {
+  .swapw-quote-chev,
+  .swapw-rate svg {
+    transition: transform var(--dur-base) var(--ease-in-out) !important;
+  }
+
+  .swapw-quote-body {
+    transition:
+      grid-template-rows var(--dur-base) var(--ease-in-out),
+      opacity var(--dur-quick) var(--ease-in),
+      visibility 0s var(--dur-base) !important;
+  }
+
+  .swapw-quote.is-open .swapw-quote-body {
+    transition:
+      grid-template-rows var(--dur-base) var(--ease-in-out),
+      opacity var(--dur-base) var(--ease-out) 60ms,
+      visibility 0s !important;
+  }
 }
 
 .swapw-rows {
   min-height: 0;
   overflow: hidden;
   margin: 0;
-  padding-inline: 4px;
+  /* no block padding: folded, the track is as tall as it, and it showed as a gap */
+  padding: 0 4px;
 }
 
 .swapw-rows > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
-  padding-block: 12px;
-  border-top: 1px solid var(--line);
+  padding-block: 6px;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .swapw-rows dt {
@@ -328,12 +380,6 @@
     font-size: 12px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .swapw-panels *, .swapw-quote *, .swapw-token * {
-    transition: none;
-    animation: none;
-  }
-}
 
 .swapw-mark {
   position: relative;
@@ -371,6 +417,30 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* The search and, beside it, the network filter (src/ui/NetworkSelect.tsx): the search takes
+   what the filter leaves, and the filter is as tall as the compact search. */
+.swapw-pick-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swapw-pick-search {
+  flex: 1;
+}
+
+.swapw-pick-tools .net-select-btn {
+  height: 40px;
+  max-width: 168px;
+  font-size: 13px;
+}
+
+/* Named on a phone too (src/styles/ui/network-select.css leaves only the mark there): "Networks" says what
+   the button is, a network's name what it filters by. */
+.swapw-pick-tools .net-select-btn-label {
+  display: block;
 }
 
 .swapw-pick-list {
@@ -437,10 +507,26 @@
   text-overflow: ellipsis;
 }
 
-.swapw-pick-bal {
+/* What a held token can pay, and on the pay side its total under it: the bare figure, small, on
+   every row even when the two are equal, so no row has a gap (the user's call, 2026-12-08). */
+.swapw-pick-amounts {
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+
+.swapw-pick-bal {
   font-size: 14px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.swapw-pick-total {
+  color: var(--muted);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 

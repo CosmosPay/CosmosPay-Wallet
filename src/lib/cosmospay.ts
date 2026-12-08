@@ -32,6 +32,7 @@
 // still exposes the payments API behind an entry prefix (default `/cosmos-api`).
 import type { NetworkId } from '@/constants/networks';
 import type { LedgerName } from '@/lib/stellar';
+import type { CrossChainSwapRecord } from '@/lib/activityJournal';
 import { gatewayApi, walletApiBase } from '@/lib/endpoints';
 import { newTraceId } from '@/lib/trace';
 
@@ -106,6 +107,8 @@ export interface Swap {
   qr: string | null;
   createdAt: string;
   updatedAt: string;
+  /** With the shared public key: the swap's record token, which names it as a route's paid leg. */
+  publicToken?: string;
 }
 
 export interface SubmitResult {
@@ -179,10 +182,17 @@ import {
   CrossChainAssetListShape,
   CrossChainQuoteShape,
   CrossChainSwapShape,
+  CrossChainSwapListShape,
+  CrossChainSwapStatusShape,
   Usdt0QuoteShape,
   Usdt0RoutesShape,
   Usdt0TransferShape,
+  Usdt0TransferStatusShape,
   Usdt0SubmitResultShape,
+  CctpQuoteShape,
+  CctpTransferShape,
+  CctpSubmitResultShape,
+  CctpTransferStatusShape,
   RecoveryShareFiledShape,
   RecoveryShareListShape,
   ChainSwapShape,
@@ -945,6 +955,25 @@ export interface CrossChainSwap {
   recipient: string;
   refundTo: string;
   timeEstimateSeconds: number;
+  /** With the shared public key: the swap's record token. */
+  publicToken?: string;
+}
+
+/**
+ * The earlier leg of a chained route (Cosmos Starlane), the one that paid Cosmos's commission.
+ * A later leg created with it charges none: the gateway checks it really continues that leg (same
+ * account, asset and amount, or the deposit address the bridge pays) and refuses it otherwise,
+ * never charging instead. On the shared public key it is named with its `publicToken`.
+ */
+export interface RouteAfter {
+  kind: 'swap' | 'cross-chain-swap';
+  id: string;
+  recordToken?: string;
+}
+
+/** The leg `routeAfter` names, from what its create answered. */
+export function routeAfter(kind: RouteAfter['kind'], leg: { id: string; publicToken?: string }): RouteAfter {
+  return leg.publicToken ? { kind, id: leg.id, recordToken: leg.publicToken } : { kind, id: leg.id };
 }
 
 /** What NEAR Intents can swap, on every chain. */
@@ -957,7 +986,11 @@ export async function listCrossChainAssets(apiKey: string): Promise<CrossChainAs
   return res.data;
 }
 
-export async function quoteCrossChainSwap(apiKey: string, input: CrossChainSwapInput): Promise<CrossChainQuote> {
+/**
+ * `routeLeg`: price it as a later leg of a chained route, whose commission an earlier leg pays (no
+ * commission). Only a price: the create charges none only with `routeAfter`.
+ */
+export async function quoteCrossChainSwap(apiKey: string, input: CrossChainSwapInput & { routeLeg?: boolean }): Promise<CrossChainQuote> {
   return postJson<CrossChainQuote>(
     `${gatewayApi()}/v1/cross-chain-swaps/quote`,
     input,
@@ -968,7 +1001,7 @@ export async function quoteCrossChainSwap(apiKey: string, input: CrossChainSwapI
 }
 
 /** Open the swap: the answer carries the deposit address (and memo) to pay. */
-export async function createCrossChainSwap(apiKey: string, input: CrossChainSwapInput): Promise<CrossChainSwap> {
+export async function createCrossChainSwap(apiKey: string, input: CrossChainSwapInput & { routeAfter?: RouteAfter }): Promise<CrossChainSwap> {
   return postJson<CrossChainSwap>(
     `${gatewayApi()}/v1/cross-chain-swaps`,
     input,
@@ -978,14 +1011,39 @@ export async function createCrossChainSwap(apiKey: string, input: CrossChainSwap
   );
 }
 
-/** Point NEAR Intents at the payment that funded the swap (optional; it speeds it up). */
-export async function reportCrossChainDeposit(apiKey: string, id: string, txHash: string): Promise<CrossChainSwap> {
+/**
+ * Point NEAR Intents at the payment that funded the swap (optional; it speeds it up). A swap made
+ * with the shared public key carries its `publicToken`: the server will require it there.
+ */
+export async function reportCrossChainDeposit(apiKey: string, id: string, txHash: string, recordToken?: string | null): Promise<CrossChainSwap> {
   return postJson<CrossChainSwap>(
     `${gatewayApi()}/v1/cross-chain-swaps/${encodeURIComponent(id)}/deposit`,
     { txHash },
-    authHeaders(apiKey),
+    { ...authHeaders(apiKey), ...recordHeaders(recordToken) },
     false,
     CrossChainSwapShape,
+  );
+}
+
+/**
+ * The account's cross-chain swaps, newest first, with where each one stands. The account's own
+ * key only: the gateway refuses the list to the shared public key.
+ */
+export async function listCrossChainSwaps(apiKey: string, take: number): Promise<{ data: CrossChainSwapRecord[] }> {
+  return getJson<{ data: CrossChainSwapRecord[] }>(withQuery(`${gatewayApi()}/v1/cross-chain-swaps`, { take }), apiKey, CrossChainSwapListShape);
+}
+
+/**
+ * A cross-chain swap's status as the gateway's observer last saw it: how the wallet learns that
+ * a swap on its way arrived, went back or failed (lib/pendingSwaps.ts). With the shared public
+ * key only the swap's own `publicToken` reads it; anything else is 404.
+ */
+export async function getCrossChainSwapStatus(apiKey: string, id: string, recordToken?: string | null): Promise<{ id: string; status: string }> {
+  return getJson<{ id: string; status: string }>(
+    `${gatewayApi()}/v1/cross-chain-swaps/${encodeURIComponent(id)}`,
+    apiKey,
+    CrossChainSwapStatusShape,
+    recordHeaders(recordToken),
   );
 }
 
@@ -1026,6 +1084,8 @@ export interface Usdt0TransferInput {
   recipient: string;
   amount: string;
   idempotencyKey?: string;
+  /** The leg that paid the route's commission: this transfer then charges none. */
+  routeAfter?: RouteAfter;
 }
 
 export interface Usdt0Transfer {
@@ -1049,7 +1109,7 @@ export async function listUsdt0Routes(apiKey: string): Promise<Usdt0Routes> {
 }
 
 /** Price a transfer: what arrives, the commission and the bridge's XLM fee. */
-export async function quoteUsdt0(apiKey: string, input: { to: string; amount: string; source?: string }): Promise<Usdt0Quote> {
+export async function quoteUsdt0(apiKey: string, input: { to: string; amount: string; source?: string; routeLeg?: boolean }): Promise<Usdt0Quote> {
   return postJson<Usdt0Quote>(`${gatewayApi()}/v1/usdt0/quote`, input, authHeaders(apiKey), false, Usdt0QuoteShape);
 }
 
@@ -1071,6 +1131,19 @@ export interface Usdt0SubmitResult {
   transfer: Usdt0Transfer;
 }
 
+/**
+ * A USDT0 transfer's status, refreshed by the gateway from the ledger and the bridge's explorer
+ * (DELIVERED once credited on the destination). Same record-token rule as the swap's.
+ */
+export async function getUsdt0TransferStatus(apiKey: string, id: string, recordToken?: string | null): Promise<{ id: string; status: string }> {
+  return getJson<{ id: string; status: string }>(
+    `${gatewayApi()}/v1/usdt0/transfers/${encodeURIComponent(id)}`,
+    apiKey,
+    Usdt0TransferStatusShape,
+    recordHeaders(recordToken),
+  );
+}
+
 /** Hand back the signed transaction; the gateway relays it and waits for the ledger. */
 export async function submitUsdt0Transfer(apiKey: string, id: string, signedXdr: string, recordToken?: string): Promise<Usdt0SubmitResult> {
   return postJson<Usdt0SubmitResult>(
@@ -1080,6 +1153,109 @@ export async function submitUsdt0Transfer(apiKey: string, id: string, signedXdr:
     false,
     Usdt0SubmitResultShape,
   );
+}
+
+/* ------------------------------ USDC bridge ------------------------------ */
+/*
+ * Stellar's USDC to USDC on another network through Circle's cross-chain transfer protocol
+ * (lib/cctp.ts): burned on Stellar, minted on the destination by Circle's forwarding service, its
+ * fee taken out of what is minted. The gateway builds one Soroban transaction for the holder, the
+ * wallet checks it (the `cctp` intent in lib/txGuard.ts), signs it and hands it back. Mainnet only.
+ */
+
+export interface CctpQuote {
+  to: string;
+  /** The destination's domain in the protocol: what the transaction names it by. */
+  domain: number;
+  /** What the person pays in total, commission included. */
+  amount: string;
+  /** The plan's commission rate and amount, in USDC, taken out of `amount`. */
+  feeBps: number;
+  feeAmount: string;
+  /** What is burned: `amount` less the commission, cut to the protocol's six decimals. */
+  amountBurned: string;
+  /** Decimals past the sixth: they stay in the account. */
+  dust?: string;
+  /** Circle's fee ceiling (the mint on the destination and the protocol's fee), out of the burn. */
+  maxFee: string;
+  /** What arrives at worst: the burn less `maxFee`. */
+  amountReceived: string;
+  finality?: string;
+  minFinalityThreshold: number;
+  /** Solana only: the forwarder also opens the owner's USDC token account (its cost is in `maxFee`). */
+  recipientSetup: boolean;
+  timeEstimateSeconds: number;
+}
+
+export interface CctpTransferInput {
+  source: string;
+  to: string;
+  recipient: string;
+  amount: string;
+  /** The fee ceiling the person saw: the gateway refuses to build above it. */
+  maxFee?: string;
+  /** The swap that paid the route's commission: this transfer then charges none. */
+  routeAfter?: RouteAfter;
+}
+
+export interface CctpTransfer extends CctpQuote {
+  source?: string;
+  recipient?: string;
+  feeWallet?: string | null;
+  xdr: string;
+  txHash: string;
+  /** What the submit must carry: the gateway relays only the transactions it built for this caller. */
+  submitToken: string;
+  expirationLedger?: number;
+  expiresAt?: string;
+}
+
+export interface CctpSubmitResult {
+  hash: string;
+  status: string;
+  ledger: number | null;
+  error: string | null;
+}
+
+export type CctpPhase = 'pending' | 'attesting' | 'forwarding' | 'complete' | 'failed';
+
+export interface CctpTransferStatus {
+  hash: string;
+  status: CctpPhase | string;
+  forwardTxHash: string | null;
+  destinationTxHash: string | null;
+  delayReason?: string | null;
+  amountReceived: string | null;
+}
+
+/** Price a transfer: the commission, Circle's fee ceiling and what arrives at worst. */
+export async function quoteCctp(apiKey: string, input: { to: string; amount: string; recipient?: string; routeLeg?: boolean }): Promise<CctpQuote> {
+  return postJson<CctpQuote>(`${gatewayApi()}/v1/cctp/quote`, input, authHeaders(apiKey), false, CctpQuoteShape);
+}
+
+/** Build the transfer: the unsigned transaction the holder signs. */
+export async function createCctpTransfer(apiKey: string, input: CctpTransferInput): Promise<CctpTransfer> {
+  return postJson<CctpTransfer>(`${gatewayApi()}/v1/cctp/transfers`, input, authHeaders(apiKey), false, CctpTransferShape);
+}
+
+/**
+ * Hand back the signed transaction with the transfer's `submitToken`; the gateway relays it and
+ * waits for the ledger. `PENDING` means it is in the network but not yet final when the gateway
+ * stopped waiting; `FAILED` / `ERROR` that it did not go through.
+ */
+export async function submitCctpTransfer(apiKey: string, signedXdr: string, submitToken: string): Promise<CctpSubmitResult> {
+  return postJson<CctpSubmitResult>(
+    `${gatewayApi()}/v1/cctp/transfers/submit`,
+    { xdr: signedXdr, submitToken },
+    authHeaders(apiKey),
+    false,
+    CctpSubmitResultShape,
+  );
+}
+
+/** Where a burned transfer stands: attested, minting on the destination, or arrived. */
+export async function getCctpTransfer(apiKey: string, hash: string): Promise<CctpTransferStatus> {
+  return getJson<CctpTransferStatus>(`${gatewayApi()}/v1/cctp/transfers/${encodeURIComponent(hash)}`, apiKey, CctpTransferStatusShape);
 }
 
 /* ------------------------- Solana / Monad swaps -------------------------- */

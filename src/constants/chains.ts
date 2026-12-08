@@ -86,6 +86,22 @@ export const EVM_GAS_HEADROOM_PCT = 120n;
 /** `maxFeePerGas` = base fee × this + tip: survives two full blocks of base-fee growth. */
 export const EVM_BASE_FEE_MULTIPLIER = 2n;
 
+/** The gas of a plain coin transfer to an account (an L2 may add a little: Arbitrum ~21.8k). */
+export const EVM_COIN_TRANSFER_GAS = 21_000n;
+
+/**
+ * What the coin's max holds back over a transfer's worst case at today's fees: room for the fees
+ * to climb between the screen and the signature, and for an L2's gas above 21,000.
+ */
+export const EVM_COIN_RESERVE_MARGIN = 3n;
+
+/**
+ * The least the coin's max holds back, as a fraction of the network's fee cap (1/100): covers
+ * an OP-stack chain's L1 data fee, which is charged on top of the gas. 0.00005 ETH on Ethereum,
+ * 0.000002 ETH on Base, Optimism or Arbitrum.
+ */
+export const EVM_COIN_RESERVE_FLOOR_DIVISOR = 100n;
+
 /* ----------------------------- test networks ----------------------------- */
 // None of the swap above runs here. What a test network gives a developer is a balance
 // and a way to move it: the same phrase's addresses on Solana devnet and Monad testnet,

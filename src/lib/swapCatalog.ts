@@ -28,6 +28,7 @@ import { NETWORKS, type NetworkId } from '@/constants/networks';
 import { USDT0_BRIDGE_TOKEN } from '@/constants/usdt0';
 import type { CrossChainAsset } from '@/lib/cosmospay';
 import { rowMatches } from '@/lib/assetList';
+import { networkRank } from '@/lib/networkOrder';
 import { isKnownNetwork } from '@/lib/crossChainDest';
 import { isRegistryToken } from '@/lib/trackedTokens';
 import { isUsdt0OnStellar, type Usdt0Route } from '@/lib/usdt0';
@@ -173,7 +174,35 @@ export function estimateOut(amount: number, from: SwapToken, to: SwapToken): num
   return (amount * from.priceUsd) / to.priceUsd;
 }
 
+/**
+ * What the wallet will hold of the token it receives once the swap lands: what it holds now plus
+ * what arrives. Null when what it holds now was never read — an unknown balance is not a zero one.
+ */
+export function balanceAfterSwap(held: number | null, incoming: number | null): number | null {
+  if (held === null || !Number.isFinite(held)) return null;
+  return held + (incoming !== null && Number.isFinite(incoming) && incoming > 0 ? incoming : 0);
+}
+
 /** The search over a token: its symbol, its network's name, who issues it, its contract. */
 export function tokenMatches(t: SwapToken, query: string, networkName: (id: NetworkId) => string): boolean {
   return rowMatches(query, [t.symbol, networkName(t.chain), t.issuerName ?? '', t.contract ?? '']);
+}
+
+/** A network the token picker can filter by, and how many of its tokens the wallet holds. */
+export interface TokenNetwork {
+  id: NetworkId;
+  held: number;
+}
+
+/**
+ * The networks a list of tokens spans, for the picker's network filter (the user's call,
+ * 2026-12-08: USDC on Base without typing both): the ones where something is held first, then
+ * the rest, each group A to Z by name (`networkRank`), never the catalogue's order.
+ */
+export function tokenNetworks(tokens: readonly SwapToken[], isHeld: (t: SwapToken) => boolean): TokenNetwork[] {
+  const held = new Map<NetworkId, number>();
+  for (const t of tokens) held.set(t.chain, (held.get(t.chain) ?? 0) + (isHeld(t) ? 1 : 0));
+  return [...held]
+    .map(([id, n]) => ({ id, held: n }))
+    .sort((a, b) => Number(b.held > 0) - Number(a.held > 0) || networkRank(a.id) - networkRank(b.id));
 }

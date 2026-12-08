@@ -17,6 +17,8 @@ export const scopeKey = (networkId: string, publicKey: string) => `|${networkId}
 
 export const accountKey = (networkId: string, publicKey: string) => `account${scopeKey(networkId, publicKey)}`;
 export const historyKey = (networkId: string, publicKey: string) => `history${scopeKey(networkId, publicKey)}`;
+/** The account's cross-chain swaps for the Activity list: under `HISTORY_PREFIX`, so an operation expires it with the history. */
+export const crossChainActivityKey = (networkId: string, publicKey: string) => `history|xswaps${scopeKey(networkId, publicKey)}`;
 
 /**
  * Whether SEP-30 recovery is on for this account, read from the ledger (`lib/recovery.ts`).

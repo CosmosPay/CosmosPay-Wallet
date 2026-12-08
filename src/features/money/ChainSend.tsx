@@ -12,6 +12,7 @@ import { isNetworkAddress } from '@/lib/networkSend';
 import { sendsToSelf } from '@/lib/sendDraft';
 import { networkDefOn, sendFeeReserveOn } from '@/lib/testnets';
 import { AmountInput, AmountMeta, FieldNote, RecipientInput, SendSection, useFieldId } from '@/features/money/SendParts';
+import { useCoinFeeReserve } from '@/hooks/useCoinFeeReserve';
 import { CHAIN_TOKENS_BY_NET, NATIVE_RESERVE } from '@/constants/chains';
 import { ACCOUNT_KEEP, COIN_SEND_HOLDBACK, MEMO_NETWORKS, NETWORKS, type NetworkId, type NetworkToken } from '@/constants/networks';
 import '@/styles/features/money/send.css';
@@ -41,6 +42,7 @@ export function ChainSendForm({ store, chain, asset }: { store: WalletStore; cha
   const memoErr = memoKind ? networkMemoProblem(chain, memo) : null;
   const [balances, setBalances] = useState<Record<string, bigint> | null | undefined>(undefined);
   const owner = store.addressOn(chain);
+  const liveFee = useCoinFeeReserve(legacy || COIN_SEND_HOLDBACK[chain] !== undefined ? null : chain, net);
   const { chainBalances, networkBalances } = store;
   const toId = useFieldId('to');
   const amountId = useFieldId('amount');
@@ -67,7 +69,9 @@ export function ChainSendForm({ store, chain, asset }: { store: WalletStore; cha
   // Native: keep the fee reserve, and what the account may never spend. A token: its transfer is
   // paid in the native coin.
   const reserve = legacy ? NATIVE_RESERVE[chain] : (COIN_SEND_HOLDBACK[chain] ?? sendFeeReserveOn(chain, net)) + (ACCOUNT_KEEP[chain] ?? 0n);
-  const avail = token.asset === 'native' ? (balance > reserve ? balance - reserve : 0n) : balance;
+  // The coin's own max: on an EVM network only the fee at today's gas, not the whole cap.
+  const coinHold = legacy || liveFee === null ? reserve : liveFee + (ACCOUNT_KEEP[chain] ?? 0n);
+  const avail = token.asset === 'native' ? (balance > coinHold ? balance - coinHold : 0n) : balance;
   const noGas = token.asset !== 'native' && nativeBalance < reserve;
   const units = toMinorUnitsBig(amount, token.decimals);
   const human = (v: bigint, decimals: number) => store.num.amount(parseFloat(fromMinorUnits(v, decimals) ?? '0') || 0, 6);

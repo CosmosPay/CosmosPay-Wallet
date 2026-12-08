@@ -31,6 +31,7 @@ import { useRecoveryReachable } from '@/hooks/useRecoveryReachable';
 import { useKeptState } from '@/hooks/useKeptState';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { chainRows, networkRows, computePortfolio, intentsPriceOf, rowKey, type AssetRow } from '@/lib/portfolio';
+import { withPendingRows } from '@/lib/pendingSwaps';
 import { getGreeting } from '@/lib/greeting';
 import { buildKind } from '@/lib/platform';
 import { cx } from '@/lib/cx';
@@ -100,10 +101,12 @@ export function Home({ store }: { store: WalletStore }) {
   );
   const firstName = shortName((store.meta?.name || 'astronauta').trim().split(/\s+/)[0]);
 
-  // What is held, as it is (lib/assetList.ts): Stellar's rows and, elsewhere, balances above zero.
+  // What is held, as it is (lib/assetList.ts): Stellar's rows and, elsewhere, balances above zero,
+  // with what a swap still on its way will add (lib/pendingSwaps.ts) — an asset not held yet is
+  // listed while something is on its way to it. The total above stays what is held.
   // The filter offers every network the wallet has an address on, on Stellar's test network as
   // much as on its main one, each with what it holds or why it is empty.
-  const listed = listedRows(rows);
+  const listed = listedRows(withPendingRows(rows, store.pendingSwaps, store.prices));
   const offered = NETWORK_IDS.filter((n) => !!store.addressOn(n));
   const known = (n: NetworkId) =>
     n === 'stellar' ? !!store.account : n === 'solana' || n === 'monad' ? !!store.chainHoldings?.[n] : !!store.networkHoldings?.[n];
@@ -251,6 +254,7 @@ export function Home({ store }: { store: WalletStore }) {
                         network={networkName(networkOf(r))}
                         index={i}
                         num={store.num}
+                        t={t}
                         onClick={() => openRow(r)}
                       />
                     ))}
@@ -292,18 +296,18 @@ export function Home({ store }: { store: WalletStore }) {
 
           {tab === 'activity' && (
             <>
-              {store.history.length === 0 && store.historyLoading ? (
+              {store.activity.length === 0 && store.historyLoading ? (
                 <div className="home-panel-wait">
                   <Spinner tone="text" />
                 </div>
               ) : (
                 <ActivityList
                   store={store}
-                  items={store.history.slice(0, HOME_ACTIVITY_ROWS)}
-                  complete={store.history.length <= HOME_ACTIVITY_ROWS}
+                  items={store.activity.slice(0, HOME_ACTIVITY_ROWS)}
+                  complete={store.activity.length <= HOME_ACTIVITY_ROWS}
                 />
               )}
-              {store.history.length > HOME_ACTIVITY_ROWS && (
+              {store.activity.length > HOME_ACTIVITY_ROWS && (
                 <button type="button" onClick={() => store.setScreen('history')} className="link-btn home-more-link">
                   {t('home.allActivity')}
                 </button>
