@@ -95,6 +95,11 @@ await cp(DIST, OUT, { recursive: true });
 // nothing in the extension opens them, and their inline island scripts are never externalised.
 for (const code of LANG_CODES) await rm(join(OUT, code), { recursive: true, force: true });
 
+// What installs the WEB wallet on a phone (src/lib/installable.ts): the extension has its own
+// service worker and is installed from the store, so the manifest and the page's worker go.
+await rm(join(OUT, 'manifest.webmanifest'), { force: true });
+await rm(join(OUT, 'app-sw.js'), { force: true });
+
 await mkdir(join(OUT, 'assets'), { recursive: true });
 
 // externalise inline <script> blocks (MV3 CSP forbids inline scripts). Applied to
@@ -117,7 +122,8 @@ async function externaliseInlineScripts(pagePath: string): Promise<string> {
 }
 
 const htmlPath = join(OUT, 'index.html');
-const baseHtml = await externaliseInlineScripts(htmlPath);
+// ...and so does the page's link to that manifest, which would only 404 in the popup.
+const baseHtml = (await externaliseInlineScripts(htmlPath)).replace(/<link rel="manifest"[^>]*>/, '');
 
 // Full visual effects stay ON in the extension (glass, blobs, glow, hover, popIn).
 // The old "lite" downgrade is gone: the popup crash was traced (step-by-step bisect)
