@@ -155,6 +155,7 @@ export const EVENT = {
   swapSubmitted: 'swap.submitted',
   swapFailed: 'swap.failed',
   trustlineAdded: 'trustline.added',
+  trustlineRemoved: 'trustline.removed',
   trustlineFailed: 'trustline.failed',
   liquidityDeposit: 'liquidity.deposit',
   liquidityWithdraw: 'liquidity.withdraw',

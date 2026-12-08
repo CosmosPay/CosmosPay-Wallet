@@ -2516,6 +2516,44 @@ export function useWalletStore() {
     [session, network, refresh, requestSignature, guardSession, t, flash],
   );
 
+  /**
+   * Remove a trustline (a change of trust to a limit of 0), which frees its reserve. The ledger
+   * refuses it while the account holds any of the asset, so that is said before anything is
+   * signed.
+   */
+  const removeAssetTrustline = useCallback(
+    async (code: string, issuer: string) => {
+      if (!session) return false;
+      const line = account?.balances.find((b) => !b.isNative && b.code === code && b.issuer === issuer);
+      if (line && Number(line.balance) > 0) {
+        flash(t('addAsset.removeHeld', { code }), 'info');
+        return false;
+      }
+      const epoch = sessionEpochRef.current;
+      const okSig = await requestSignature({
+        title: t('confirmSig.untrustTitle'),
+        message: t('confirmSig.untrustMsg', { code }),
+      });
+      if (!okSig) return false;
+      setBusy(true);
+      try {
+        guardSession(epoch);
+        await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code, issuer, limit: '0' });
+        await refresh(true);
+        report(EVENT.trustlineRemoved, { category: 'transaction', props: { asset: code } });
+        flash(t('toast.assetRemoved', { code }), 'ok');
+        return true;
+      } catch (e) {
+        reportError(EVENT.trustlineFailed, e, { asset: code });
+        flash((e as Error).message, 'err');
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [session, account, network, refresh, requestSignature, guardSession, t, flash],
+  );
+
   /* ----------------------------- money ---------------------------- */
   const fund = useCallback(async () => {
     if (!session) return;
@@ -8270,6 +8308,7 @@ export function useWalletStore() {
     addNetwork,
     removeNetwork,
     addAssetTrustline,
+    removeAssetTrustline,
     fund,
     submitSend,
     enableReceiving,

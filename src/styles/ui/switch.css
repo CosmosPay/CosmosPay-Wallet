@@ -41,6 +41,24 @@
   background: var(--bg);
 }
 
+/* Locked on: full ink, not the dimmed "busy" look; the lock in the knob says it stays. */
+.switch.is-locked:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.switch.is-locked .switch-knob {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+
+.switch.is-locked .switch-knob svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.4;
+}
+
 .switch:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;

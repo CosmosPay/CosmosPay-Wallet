@@ -1,7 +1,7 @@
 /* =====================================================================
    src/features/wallet/AssetToolbar.tsx — Home's asset tools: the search (src/ui/SearchField.tsx)
-   and the network selector (src/ui/NetworkSelect.tsx) on one row. The search takes everything
-   the selector leaves, on a phone and on a PC window alike.
+   and the network selector (src/ui/NetworkSelect.tsx) on one row, as in the swap's token list. The
+   search takes everything the selector leaves, on a phone and on a PC window alike.
    ===================================================================== */
 .asset-toolbar {
   display: flex;
@@ -142,16 +142,16 @@
     border-color: transparent;
   }
 }
+/* A phone keeps the one row, as the swap's token list does (src/styles/ui/swap-widget.css): the
+   search and a short "Networks" button beside it, named (network-select.css would leave only the
+   mark) and capped so a long network's name ends in an ellipsis instead of pushing the search. */
 @media (max-width: 480px) {
   .asset-toolbar {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .asset-toolbar > .asset-search {
-    flex-basis: 100%;
+    gap: 8px;
   }
   .asset-toolbar .net-select-btn {
-    max-width: 100%;
+    max-width: 168px;
+    padding-inline: 10px;
   }
   .asset-toolbar .net-select-btn-label {
     display: block;
