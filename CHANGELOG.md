@@ -2,6 +2,58 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.27.0] - 2026-12-08
+
+### Features
+- Route out of Stellar through USDT0 when the cross-chain route refuses it (f5d531b)
+- Route USDC out of Stellar through the USDC bridge when it is cheaper (7c5296e)
+- Send the USDC bridge submit token and sync the gateway contract (c2724dc)
+- Show every operation in Activity, not only Stellar's history (6f65992)
+- Cosmos Hyperbridge, one commission for chained bridges (5669b5a)
+- Name chained bridges Cosmos Starlane (9c8a302)
+- Type the amount to receive (6607e90)
+- Network filter beside the token picker's search (39abb3a)
+- Tighter panels, the new balance, spendable first, and motion on the quote (601e85f)
+
+### Bug Fixes
+- Show a cross-chain swap's output as pending until it arrives (e312b2b)
+- Hold back today's network fee, not the whole cap, from a coin's max (a840a2f)
+- Drop the relay note and say the minimum when the amount is too low (125e971)
+- The swap button just says "Swap" (044f53e)
+- Drop the hidden status that repeated the button (6367956)
+- No ring around the amount inside its panel (776b5b0)
+- Reduced motion drops the movement, not the easing (77331a7)
+- The flip arrows turn even with reduced motion (ead847a)
+- A bottom sheet still slides up with reduced motion (daf9e24)
+- Close at once when closed before it ever opened (3b38fec)
+- Reduced-motion rules style only the sheet's own panel (c049da6)
+- Name the commission as Cosmos Pay Wallet's (03366db)
+- The commission is Cosmos Payment Gateway's (e988088)
+- The slippage choice is a bottom sheet on a phone (161c8e4)
+- Compact asset pill: smaller name, network right under it (4ca957d)
+- Name the picker's network filter on a phone (c9cddc7)
+- A sheet's state styles only its own panel (6bdf73b)
+- The pay list shows the total as a bare figure, no label (9cfd791)
+- Every held row on the pay side shows its total, equal or not (238360e)
+- No gap under the folded swap details (14bd67c)
+
+### Miscellaneous
+- Bump the minor-and-patch group across 1 directory with 10 updates (d6d6125)
+- Sync the community server contract from dev (953cb62)
+- Sync the community server's spec from dev (6396f16)
+
+### Documentation
+- Record the user's call in CLAUDE.md (c500c4f)
+- Cite the network selector sheet by its full path (6074ad0)
+- Record the user's call in CLAUDE.md (178a6c8)
+
+### Styling
+- Quieter lines, and every close is a bare X (31959e5)
+- No divider lines around the rate and its details (c776f79)
+
+### Dependencies
+- Keep Tauri on 2.12 and astro on 7.4.13 in this update (5f8c197)
+
 ## [1.26.0] - 2026-12-06
 
 ### Features
