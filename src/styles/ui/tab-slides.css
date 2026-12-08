@@ -1,0 +1,44 @@
+/* =====================================================================
+   src/ui/TabSlides.tsx — a tab panel's contents slide sideways on a new tab.
+   ===================================================================== */
+.tab-slides {
+  /* Which way a new tab comes in: from the right for a tab further along, from the left back. */
+  --tab-dir: 1;
+  display: grid;
+}
+
+.tab-slides.is-back {
+  --tab-dir: -1;
+}
+
+/* The old tab and the new one share one cell for the slide. */
+.tab-slide {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Only while sliding: what moves out of the panel is cut at the screen's edge, a gutter out,
+   so it neither widens the screen nor clips a row's focus ring the rest of the time. */
+.tab-slides.is-sliding {
+  overflow: clip;
+  overflow-clip-margin: var(--gutter);
+}
+
+/* Two different moves, not one page pushing another: the old tab speeds away and is gone in a
+   blink, then the new one fades in over it while it glides to a soft stop, on the tabs' line's own
+   curve and time (tabs.css). The new tab's slide is the longest of the four; its end is what
+   TabSlides.tsx waits for. */
+.tab-slide.is-in {
+  animation:
+    tabSlideIn var(--dur-slow) var(--ease-out-strong) both,
+    fadeIn 0.26s var(--ease-out) 0.07s both;
+}
+
+.tab-slide.is-out {
+  animation:
+    tabSlideOut var(--dur-base) var(--ease-in-strong) both,
+    fadeOut 0.14s var(--ease-out) both;
+  pointer-events: none;
+}

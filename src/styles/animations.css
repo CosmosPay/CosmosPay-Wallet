@@ -52,6 +52,15 @@
   }
 }
 
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes blink {
   from {
     opacity: 1;
@@ -119,6 +128,29 @@
 
 .splash-logo {
   animation: splashIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* A tab panel's slide (src/ui/TabSlides.tsx): the new tab glides in from the side its tab sits
+   on and the old one drifts out by the other as it fades (tab-slides.css pairs each with a fade).
+   Neither crosses the whole width: a third of it reads as the same move without a page dragged
+   edge to edge. --tab-dir is 1 for a tab further along and -1 for one back. Both keep moving under
+   reduced motion (the user's call, 2026-12-08), so the block at the end does not re-declare them. */
+@keyframes tabSlideIn {
+  from {
+    transform: translateX(calc(var(--tab-dir, 1) * 36%));
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes tabSlideOut {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(calc(var(--tab-dir, 1) * -24%));
+  }
 }
 
 /* ---------------------- staggered list entrances ----------------------

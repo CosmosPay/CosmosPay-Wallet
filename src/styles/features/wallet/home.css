@@ -271,6 +271,13 @@
   animation: fadeIn var(--dur-base) var(--ease-out);
 }
 
+/* After the first tab change the panel's slide is its entrance (src/ui/TabSlides.tsx): the assets
+   come in whole with it instead of fading up row by row inside a moving panel. Home's first paint
+   keeps the rows' entrance. */
+.tab-slides.has-slid .home-asset-list .asset-row {
+  animation: none;
+}
+
 .home-panel-wait {
   display: grid;
   place-items: center;

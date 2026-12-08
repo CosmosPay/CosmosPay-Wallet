@@ -84,8 +84,9 @@ test('under reduced motion only properties that move nothing transition', () => 
 test('every entrance that moves fades in place under reduced motion, under its own name', () => {
   const { blocks, rest } = reducedBlocks(read(join(STYLES, 'animations.css')));
   const reduced = keyframes(blocks[0]);
-  // A spinner turns in place, and the success ring's one user stands still instead.
-  const exempt = new Set(['spin', 'ring']);
+  // A spinner turns in place, and the success ring's one user stands still instead. A tab panel's
+  // slide keeps moving on purpose (the user's call, 2026-12-08; pinned below).
+  const exempt = new Set(['spin', 'ring', 'tabSlideIn', 'tabSlideOut']);
   for (const [name, body] of keyframes(rest)) {
     if (!/transform/.test(body) || exempt.has(name)) continue;
     assert.ok(reduced.has(name), `@keyframes ${name} moves and has no reduced version`);
@@ -126,4 +127,20 @@ test('a sheet from the bottom still slides up under reduced motion (the user\'s 
   const arriving = found.find((r) => r.selector === '.sheet.is-open:not(.is-center) > .sheet-panel');
   assert.match(leaving?.decls ?? '', /transition\s*:\s*transform\s[^;]*!important/);
   assert.match(arriving?.decls ?? '', /transition\s*:\s*transform\s[^;]*!important/);
+});
+
+test('a tab panel still slides under reduced motion, its line with it (the user\'s call, 2026-12-08)', () => {
+  const { blocks, rest } = reducedBlocks(read(join(STYLES, 'animations.css')));
+  const moving = keyframes(rest);
+  const reduced = keyframes(blocks[0]);
+  for (const name of ['tabSlideIn', 'tabSlideOut']) {
+    assert.match(moving.get(name) ?? '', /translateX/, `@keyframes ${name} slides sideways`);
+    assert.ok(!reduced.has(name), `the reduced-motion block turns ${name} into a fade`);
+  }
+  const slides = rules(read(join(STYLES, 'ui', 'tab-slides.css')));
+  assert.match(slides.find((r) => r.selector === '.tab-slide.is-in')?.decls ?? '', /animation\s*:\s*tabSlideIn\s/);
+  assert.match(slides.find((r) => r.selector === '.tab-slide.is-out')?.decls ?? '', /animation\s*:\s*tabSlideOut\s/);
+
+  const ink = reducedBlocks(read(join(STYLES, 'ui', 'tabs.css'))).blocks.flatMap(rules).find((r) => r.selector === '.tabs-ink');
+  assert.match(ink?.decls ?? '', /transition\s*:\s*transform\s[^;]*!important/);
 });

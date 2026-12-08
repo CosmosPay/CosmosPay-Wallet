@@ -18,21 +18,24 @@ import { isTracked } from '@/lib/trackedTokens';
 import { rowMatches } from '@/lib/assetList';
 import { isHomeCoin } from '@/lib/logos';
 import { COMMON_CODES, ASSET_CODE_MAX } from '@/constants/extras';
-import { cx } from '@/lib/cx';
 import '@/styles/features/extras/add-asset.css';
 
 /* ---------------------------- ADD ASSET -----------------------------
  * Every network's assets, the way multi-network wallets offer them: a search and a network
- * selector over one list. What adding means depends on the network, and the row says it:
+ * selector over one list, and the same row everywhere (the user's call, 2026-12-08: Stellar's
+ * were a button apart). Every row ends in a switch: what the person chooses first, then, at the
+ * bottom, a network's coin and what the wallet always reads, their switch locked on (not the word
+ * "included": the user's call, 2026-12-08). What a free switch does depends on the network:
  *
- * - Stellar: a trustline, a transaction on the ledger — a button, and a decision about an
- *   ISSUER, not a ticker. Anyone may issue a token called `USDC` — mainnet carries twenty-odd
- *   accounts doing it — so the verified registry entries come first, with who issues them,
- *   and the rest are shown only on the Stellar network, BELOW a warning, with the manual form.
- * - Every other network: each one's coin and registry tokens are always read ("included"),
- *   and any other token NEAR Intents lists where it can be read (lib/assetCatalog.ts) is a
- *   switch: on, the wallet reads and lists its balance (lib/trackedTokens.ts). It never makes
- *   the token payable — sending stays the coin and the registry's contracts.
+ * - Stellar: a trustline, a transaction on the ledger. On signs it and off removes it, each
+ *   behind the usual signature confirmation; off is refused while any of it is held. It is a
+ *   decision about an ISSUER, not a ticker. Anyone may issue a token called `USDC` — mainnet
+ *   carries twenty-odd accounts doing it — so the verified registry entries come first, with who
+ *   issues them, and the rest are shown only on the Stellar network, BELOW a warning, with the
+ *   manual form. A trustline the account already has is always listed, so it can be turned off.
+ * - Every other network: any token NEAR Intents lists where it can be read (lib/assetCatalog.ts)
+ *   is read and listed while its switch is on (lib/trackedTokens.ts). It never makes the token
+ *   payable — sending stays the coin and the registry's contracts.
  */
 
 /** A Stellar row: either a registry entry or one discovered from the user's Horizon. */
@@ -59,7 +62,8 @@ export function AddAsset({ store }: { store: WalletStore }) {
   const [query, setQuery] = useState('');
   const [code, setCode] = useState('');
   const [issuer, setIssuer] = useState('');
-  const [adding, setAdding] = useState('');
+  // The Stellar row being signed, and where its switch is going meanwhile.
+  const [pending, setPending] = useState<{ key: string; on: boolean } | null>(null);
   const [showCustom, setShowCustom] = useState(false);
   const [rows, setRows] = useState<StellarRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,27 +114,45 @@ export function AddAsset({ store }: { store: WalletStore }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store.network]);
 
+  const keyOf = (r: { code: string; issuer: string }) => `${r.code}:${r.issuer}`;
   const stellarFields = (r: StellarRow) => [r.code, assetMeta(r.code).name, r.issuerName, r.issuerDomain, stellarName];
-  const verified = rows.filter((r) => r.verified && rowMatches(query, stellarFields(r)));
-  const unverified = rows.filter((r) => !r.verified && rowMatches(query, stellarFields(r)));
+  // A trustline the account has that no list names (added by hand, or by another wallet).
+  const listed = new Set(rows.map(keyOf));
+  const heldElsewhere: StellarRow[] = (store.account?.balances ?? [])
+    .filter((b) => !b.isNative && b.issuer && !listed.has(`${b.code}:${b.issuer}`))
+    .map((b) => ({ code: b.code, issuer: b.issuer ?? '', issuerName: '', issuerDomain: '', verified: false }));
+  // What the account holds is listed with the verified, whatever the list says of it; the
+  // warning is for what it would be choosing now.
+  const main = [...rows.filter((r) => r.verified || held.has(keyOf(r))), ...heldElsewhere].filter((r) => rowMatches(query, stellarFields(r)));
+  const unverified = rows.filter((r) => !r.verified && !held.has(keyOf(r)) && rowMatches(query, stellarFields(r)));
   const showStellar = net === 'all' || net === 'stellar';
+  const showXlm = showStellar && rowMatches(query, ['XLM', assetMeta('XLM').name, stellarName]);
   const others = catalog.filter(
     (e) => (net === 'all' || e.network === net) && rowMatches(query, [e.symbol, assetMeta(e.symbol).name, store.networkName(e.network), e.asset]),
   );
+  // What the person chooses first; what is always there (coins, registry tokens) at the bottom.
+  const choosable = others.filter((e) => e.kind === 'addable');
+  const included = others.filter((e) => e.kind !== 'addable');
 
-  const addPreset = async (c: string, iss: string) => {
-    setAdding(`${c}:${iss}`);
-    const done = await store.addAssetTrustline(c, iss);
-    setAdding('');
-    if (done) store.go('home', 'home');
+  // On signs the trustline, off removes it; the switch shows where it is going while that is
+  // signed, and goes back if it is cancelled or refused.
+  const toggleStellar = async (a: StellarRow, on: boolean) => {
+    setPending({ key: keyOf(a), on });
+    if (on) await store.addAssetTrustline(a.code, a.issuer);
+    else await store.removeAssetTrustline(a.code, a.issuer);
+    setPending(null);
   };
   const addManual = async () => {
     const done = await store.addAssetTrustline(code, issuer);
-    if (done) store.go('home', 'home');
+    if (!done) return;
+    setCode('');
+    setIssuer('');
+    setShowCustom(false);
   };
 
   const stellarRow = (a: StellarRow) => {
-    const key = `${a.code}:${a.issuer}`;
+    const key = keyOf(a);
+    const going = pending?.key === key ? pending.on : null;
     return (
       <AssetRowShell key={key} code={a.code} network="stellar">
         <span className="add-asset-text">
@@ -142,23 +164,31 @@ export function AddAsset({ store }: { store: WalletStore }) {
             {a.issuerDomain ? ` · ${a.issuerDomain}` : ''}
           </span>
         </span>
-        {held.has(key) ? (
-          <span className="add-asset-state">
-            <CheckIcon />
-            {t('addAsset.held')}
-          </span>
-        ) : (
-          <button type="button" onClick={() => addPreset(a.code, a.issuer)} disabled={store.busy} className={cx('add-asset-btn', store.busy && adding !== key && 'is-dim')}>
-            {adding === key ? <Spinner size={15} tone="text" /> : t('addAsset.addShort')}
-          </button>
-        )}
+        <Switch
+          on={going ?? held.has(key)}
+          disabled={store.busy || pending !== null}
+          label={t('addAsset.showToken', { symbol: a.code, network: stellarName })}
+          onChange={(on) => void toggleStellar(a, on)}
+        />
       </AssetRowShell>
     );
   };
 
+  /** Stellar's coin, like every network's: always there, its switch locked on. */
+  const xlmRow = (
+    <AssetRowShell key="stellar:native" code="XLM" network="stellar">
+      <span className="add-asset-text">
+        <span className="add-asset-sym">XLM</span>
+        <span className="add-asset-sub">
+          {stellarName} · {t('addAsset.native')}
+        </span>
+      </span>
+      <Switch on locked label={t('addAsset.alwaysShown', { symbol: 'XLM', network: stellarName })} />
+    </AssetRowShell>
+  );
+
   const catalogRow = (e: CatalogEntry) => {
     const name = store.networkName(e.network);
-    const on = e.kind !== 'addable' || isTracked(store.trackedTokens, e.network, e.asset);
     return (
       <AssetRowShell key={`${e.network}:${e.asset}`} code={e.symbol} network={e.network}>
         <span className="add-asset-text">
@@ -169,14 +199,14 @@ export function AddAsset({ store }: { store: WalletStore }) {
         </span>
         {e.kind === 'addable' ? (
           <Switch
-            on={on}
+            on={isTracked(store.trackedTokens, e.network, e.asset)}
             label={t('addAsset.showToken', { symbol: e.symbol, network: name })}
             onChange={(next) =>
               void (next ? store.trackToken(e.network, { symbol: e.symbol, asset: e.asset, decimals: e.decimals }) : store.untrackToken(e.network, e.asset))
             }
           />
         ) : (
-          <span className="add-asset-state is-quiet">{t('addAsset.included')}</span>
+          <Switch on locked label={t('addAsset.alwaysShown', { symbol: e.symbol, network: name })} />
         )}
       </AssetRowShell>
     );
@@ -185,12 +215,14 @@ export function AddAsset({ store }: { store: WalletStore }) {
   const counts = useMemo(() => {
     const by = new Map<NetworkId, number>();
     for (const e of catalog) by.set(e.network, (by.get(e.network) ?? 0) + 1);
-    by.set('stellar', rows.length);
+    // XLM, the lists' rows and the account's own trustlines no list names.
+    by.set('stellar', 1 + rows.length + heldElsewhere.length);
     return by;
-  }, [catalog, rows.length]);
+  }, [catalog, rows.length, heldElsewhere.length]);
+  const stellarCount = 1 + rows.length + heldElsewhere.length;
   const count = (n: number) => (n === 1 ? t('home.netAssetsOne') : t('home.netAssets', { n: store.num.fixed(n, 0) }));
   const currentName = net === 'all' ? t('home.allNetworksLong') : store.networkName(net);
-  const nothing = (showStellar ? verified.length + (net === 'stellar' ? unverified.length : 0) : 0) + others.length === 0;
+  const nothing = (showXlm ? 1 : 0) + (showStellar ? main.length + (net === 'stellar' ? unverified.length : 0) : 0) + others.length === 0;
 
   return (
     <div className="scr screen pb-40 add-asset">
@@ -215,7 +247,7 @@ export function AddAsset({ store }: { store: WalletStore }) {
             sub: count(counts.get(id) ?? 0),
             section: 'top' as const,
           }))}
-          all={{ name: t('home.allNetworksLong'), sub: count(catalog.length + rows.length) }}
+          all={{ name: t('home.allNetworksLong'), button: t('home.filterNetworks'), sub: count(catalog.length + stellarCount) }}
           labels={{
             title: t('home.filterNetworks'),
             search: t('networks.search'),
@@ -229,15 +261,17 @@ export function AddAsset({ store }: { store: WalletStore }) {
         />
       </div>
 
-      {showStellar && loading && verified.length === 0 && (
+      {showStellar && loading && main.length === 0 && (
         <div className="add-asset-loading">
           <Spinner tone="text" /> {t('addAsset.loading')}
         </div>
       )}
 
       <div className="add-asset-list">
-        {showStellar && verified.map(stellarRow)}
-        {others.map(catalogRow)}
+        {showStellar && main.map(stellarRow)}
+        {choosable.map(catalogRow)}
+        {showXlm && xlmRow}
+        {included.map(catalogRow)}
       </div>
 
       {/* The rest of Stellar's — a popularity ranking, not a check — only on Stellar, under a warning. */}
@@ -270,7 +304,7 @@ export function AddAsset({ store }: { store: WalletStore }) {
             </div>
             <div className="kb-dock">
               <PrimaryButton disabled={!ok} onClick={addManual}>
-                {store.busy && !adding ? <Spinner /> : t('addAsset.add')}
+                {store.busy && !pending ? <Spinner /> : t('addAsset.add')}
               </PrimaryButton>
             </div>
           </>

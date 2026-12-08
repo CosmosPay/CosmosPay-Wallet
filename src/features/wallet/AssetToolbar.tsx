@@ -7,8 +7,9 @@ import { SearchField } from '@/ui/SearchField';
 import '@/styles/features/wallet/asset-toolbar.css';
 
 /**
- * Home's asset tools, the way multi-network wallets lay them out: a search over the assets that
- * takes the whole row the network selector leaves, and the selector (ui/NetworkSelect) — every
+ * Home's asset tools, laid out like the swap's token list (features/money/SwapTokenPicker.tsx) on
+ * every width, a phone included: a search over the assets that takes the whole row the network
+ * selector leaves, and the selector (ui/NetworkSelect), "Networks" until one is chosen — every
  * network the wallet has an address on (lib/assetList.ts), the ones holding something first with
  * their value and how many assets, then the rest, saying whether nothing is there or the balance
  * could not be read.
@@ -59,7 +60,13 @@ export function AssetToolbar({
           value: s.status === 'held' ? money(s.value) : undefined,
           section: s.status === 'held' ? 'top' : 'rest',
         }))}
-        all={{ name: t('home.allNetworksLong'), sub: held === 1 ? t('home.netWithAssetsOne') : t('home.netWithAssets', { n: store.num.fixed(held, 0) }), value: money(total) }}
+        all={{
+          name: t('home.allNetworksLong'),
+          // The button says just "Networks" until one is chosen, as the swap's token list does.
+          button: t('home.filterNetworks'),
+          sub: held === 1 ? t('home.netWithAssetsOne') : t('home.netWithAssets', { n: store.num.fixed(held, 0) }),
+          value: money(total),
+        }}
         labels={{
           title: t('home.filterNetworks'),
           search: t('networks.search'),
