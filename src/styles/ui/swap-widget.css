@@ -391,7 +391,7 @@
   font-size: 13px;
 }
 
-/* Named on a phone too (ui/network-select.css leaves only the mark there): "Networks" says what
+/* Named on a phone too (src/styles/ui/network-select.css leaves only the mark there): "Networks" says what
    the button is, a network's name what it filters by. */
 .swapw-pick-tools .net-select-btn-label {
   display: block;
