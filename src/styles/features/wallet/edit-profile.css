@@ -51,6 +51,3 @@
   .edit-profile .input:not(:read-only):not(:focus):not([aria-invalid='true']):hover { border-color: var(--line); }
   .edit-profile-gender:hover > span { color: var(--text); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .edit-profile .input, .edit-profile-gender > span { transition: none; }
-}

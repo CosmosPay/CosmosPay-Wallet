@@ -21,6 +21,11 @@ export interface AssetRow {
   asset?: string;
   /** A token the person added (lib/trackedTokens.ts): listed even at zero, like a trustline. */
   added?: boolean;
+  /**
+   * What a swap still on its way will add here (lib/pendingSwaps.ts), in units of the token. Never
+   * part of `amount`, `value` or the total: it is not held until it arrives.
+   */
+  pending?: number;
 }
 
 /** A row's identity. A code is not one: USDC on Stellar and USDC on Solana are two rows. */

@@ -120,6 +120,17 @@ export function bridgeQuoteHonours(sent: string, bps: number, q: Pick<Usdt0Quote
 }
 
 /**
+ * Which legs of the relay go without the commission: a route charges it once, on the leg that runs
+ * first (the user's call, 2026-12-07). With leg 1 (Stellar's market to USDT0), it pays and the
+ * bridge and leg 3 are quoted with `routeLeg` and built after it (`routeAfter`). Paying from USDT0
+ * already in the account, leg 3 pays and the bridge into its deposit goes without. The bridge alone
+ * is one leg, and pays.
+ */
+export function relayFreeLegs(hasLeg1: boolean, hasLast: boolean): { bridge: boolean; last: boolean } {
+  return { bridge: hasLeg1 || hasLast, last: hasLeg1 && hasLast };
+}
+
+/**
  * The XLM the relay needs beside what is paid: the bridge's fee ceiling, and the reserve of the
  * USDT0 trustline when the account has none yet (leg 1 adds it, it stays).
  */

@@ -294,6 +294,3 @@
   }
   button.settings-item:hover:not(:disabled) .settings-addr-copy { color: var(--text); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .settings-screen .switch-knob { transition: none; }
-}

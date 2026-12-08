@@ -1,7 +1,7 @@
 /* src/features/money/Swap.tsx — a focused exchange form on the shared matte canvas.
    4/8px spacing, Open Sauce typography and theme tokens; no feature-local colours. */
 
-.swapw > :is(.swapw-heading, .swapw-panels, .swapw-overview, .swapw-relay-note, .swapw-quote, .swapw-foot) {
+.swapw > :is(.swapw-heading, .swapw-panels, .swapw-overview, .swapw-quote, .swapw-foot) {
   width: 100%;
   max-width: 560px;
   margin-inline: auto;
@@ -36,10 +36,12 @@
   flex-shrink: 0;
 }
 
+/* The foot is a short line; the two shortcuts keep their 44px targets past it. */
 .swapw-quick-amounts {
   display: flex;
   flex-shrink: 0;
   gap: 4px;
+  margin-block: -6px;
 }
 
 .swapw-max {
@@ -68,6 +70,15 @@
   line-height: 1.5;
 }
 
+/* Typing what to receive: what the quote delivers when it could not land on the typed figure. */
+.swapw-off-target {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The flip belongs to the seam, even when an error makes one panel taller. */
 
 .swapw-flip {
@@ -92,11 +103,20 @@
   width: 20px;
   height: 20px;
   transform: rotate(90deg);
-  transition: transform 0.2s ease;
+  transition: transform var(--dur-base) var(--ease-in-out);
 }
 
 .swapw-flip.is-turned svg {
   transform: rotate(270deg);
+}
+
+/* The arrows turn in place, in answer to the tap, even with the system's reduced motion (the
+   user's call, 2026-12-08: still, they did not say the two sides swapped). animations.css keeps
+   only properties that move nothing under that query, so the turn is named back in here. */
+@media (prefers-reduced-motion: reduce) {
+  .swapw-flip svg {
+    transition: transform var(--dur-base) var(--ease-in-out) !important;
+  }
 }
 
 .swapw-flip:disabled {
@@ -244,7 +264,6 @@
   background: var(--primary-pressed-bg);
 }
 
-
 @media (hover: hover) and (pointer: fine) {
   :is(.swapw-max, .swapw-flip, .swapw-slip-btn, .swapw-slip-opt:not(.is-on)):hover:not(:disabled) {
     background: var(--interaction-hover-bg);
@@ -265,16 +284,4 @@
   .swapw-quick-amounts {
     margin-left: auto;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .swapw *, .swapw-slip-panel * {
-    transition: none;
-    animation: none;
-  }
-}
-
-/* The USDT0 relay's note: why this swap is slower and dearer than the direct route. */
-.swapw-relay-note {
-  margin-top: 16px;
 }

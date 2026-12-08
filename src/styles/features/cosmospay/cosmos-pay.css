@@ -28,6 +28,3 @@
   .cosmospay-card, .cosmospay-screen .enable-receiving-card { padding: 16px; }
   .cosmospay-actions { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .cosmospay-unlink-btn { transition: none; }
-}

@@ -16,6 +16,7 @@ import {
   TransactionBuilder,
 } from '@stellar/stellar-sdk';
 import { COSMOS_EXPLORER_URL, type CosmosExplorerNetwork } from '@/constants/explorer';
+import type { NetworkId } from '@/constants/networks';
 import { coingeckoBase } from '@/lib/endpoints';
 import { memoForDisplay, memoToSign, type MemoKind } from '@/lib/memo';
 import { tNow } from '@/lib/i18n';
@@ -546,6 +547,13 @@ export interface HistoryOp {
   hash: string;
   failed: boolean; // the operation's transaction failed on submit
   feeKind?: 'swap' | 'liquidity'; // when kind === 'fee': what the commission is for
+  // Set only on a row the wallet recorded itself (lib/activityJournal.ts); absent, it is Stellar's.
+  network?: NetworkId; // where the transaction is
+  explorer?: string | null; // its link, on its own network's explorer
+  fromNetwork?: NetworkId; // a swap: where it was paid
+  toNetwork?: NetworkId; // a swap: where it arrives
+  estimated?: boolean; // a swap's output is still the quote's estimate
+  status?: 'pending' | 'refunded'; // a swap still on its way, or paid back
 }
 
 function assetCodeOf(type?: string, code?: string): string {
