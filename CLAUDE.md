@@ -392,6 +392,14 @@ this wallet's own address (its USDC token account on Solana), no destination cal
 the wallet computed. Stellar holds USDC in 7 decimals and the protocol carries 6, so a burn is a
 multiple of 10 stroops and the 7th decimal stays as dust. `tests/unit/cctpGuard.test.ts` builds the
 envelopes as a real mainnet transfer recorded them; add a case there before touching the template.
+**Chained bridges are Cosmos Hyperbridge, and charge one commission** (the user's call,
+2026-12-07). The relay with leg 1 or leg 3, and Stellar's market then the USDC bridge, show as
+"Cosmos Hyperbridge"; a lone bridge keeps its own name. The route's commission is its first leg's:
+the legs after it are quoted with `routeLeg` and created with `routeAfter` naming that leg
+(`routeAfter()` in `lib/cosmospay.ts`, which legs in `relayFreeLegs`, `lib/usdt0Relay.ts`), and the
+guard holds them to `maxCommission: '0'`, so a commission the server built in anyway is refused,
+never signed. The community server checks each such leg against the one that paid and refuses what
+does not continue it (`route_leg_refused`); an older server refuses the fields, so it ships first.
 The token list is a sheet from the bottom on a phone and a dialog in the middle of a PC window
 (`Sheet placement="center"`), like the platform's modal — the user's call: never a bottom sheet on a PC.
 

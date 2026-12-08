@@ -4622,7 +4622,7 @@
             }
           },
           "400": {
-            "description": "`network_unsupported`: a dev (testnet) key, and the cross-chain route settles on mainnet only. `trustline_missing`: a Stellar recipient does not trust the destination asset, and only that account can add the trustline. `provider_error`: the cross-chain route refused the quote.",
+            "description": "`network_unsupported`: a dev (testnet) key, and the cross-chain route settles on mainnet only. `trustline_missing`: a Stellar recipient does not trust the destination asset, and only that account can add the trustline. `provider_error`: the cross-chain route refused the quote. `route_leg_refused`: `routeAfter` names no swap this one continues.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4708,6 +4708,17 @@
                       "path": "/v1/onramp/quotes",
                       "timestamp": "2026-09-01T12:00:00.000Z"
                     }
+                  },
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "route_leg_refused",
+                      "error": "Bad Request",
+                      "message": "The swap routeAfter names did not buy USDT0, which this leg sends.",
+                      "path": "/v1/cross-chain-swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
                   }
                 }
               }
@@ -4720,7 +4731,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "This Idempotency-Key was already used for a different cross-chain swap request.",
+            "description": "`idempotency_conflict`: this Idempotency-Key was already used for a different cross-chain swap request. `route_leg_refused`: another cross-chain swap already continued the swap `routeAfter` names.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4735,6 +4746,17 @@
                       "error": "Conflict",
                       "message": "A swap already exists for this Idempotency-Key",
                       "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "route_leg_refused",
+                      "error": "Conflict",
+                      "message": "Another leg of this kind already continued the leg routeAfter names: a route charges its commission once.",
+                      "path": "/v1/cross-chain-swaps",
                       "timestamp": "2026-09-01T12:00:00.000Z"
                     }
                   }
@@ -25129,7 +25151,7 @@
             }
           },
           "400": {
-            "description": "`merchant_fee_unsupported`: a `merchantFee` and no merchant fee wrapper configured (USDT0_FEE_WRAPPER). `network_unsupported`: a dev (testnet) key; USDT0 is on Stellar mainnet only. `validation_failed`: the source account does not exist, or the recipient has a bad EIP-55 checksum. `trustline_missing`: the source does not trust USDT0. `insufficient_balance`: it holds less USDT0 than the transfer takes, or too little XLM for the bridge’s fee limit, the network fee and its reserve (the message says how much XLM to add). `invalid_amount`: all dust, or outside the bridge contract limits. `provider_error`: the bridge contract refused the transfer; `message` carries its contract error. With a merchant fee, `trustline_missing` also answers a fee wallet that does not trust USDT0, and `insufficient_balance` counts the fee the holder pays on top.",
+            "description": "`merchant_fee_unsupported`: a `merchantFee` and no merchant fee wrapper configured (USDT0_FEE_WRAPPER). `network_unsupported`: a dev (testnet) key; USDT0 is on Stellar mainnet only. `validation_failed`: the source account does not exist, or the recipient has a bad EIP-55 checksum. `trustline_missing`: the source does not trust USDT0. `insufficient_balance`: it holds less USDT0 than the transfer takes, or too little XLM for the bridge’s fee limit, the network fee and its reserve (the message says how much XLM to add). `invalid_amount`: all dust, or outside the bridge contract limits. `provider_error`: the bridge contract refused the transfer; `message` carries its contract error. With a merchant fee, `trustline_missing` also answers a fee wallet that does not trust USDT0, and `insufficient_balance` counts the fee the holder pays on top. `route_leg_refused`: `routeAfter` names no leg this transfer continues.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25212,6 +25234,17 @@
                       "path": "/v1/usdt0/transfers",
                       "timestamp": "2026-09-01T12:00:00.000Z"
                     }
+                  },
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "route_leg_refused",
+                      "error": "Bad Request",
+                      "message": "This leg does not pay the deposit address of the cross-chain swap routeAfter names.",
+                      "path": "/v1/usdt0/transfers",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
                   }
                 }
               }
@@ -25224,7 +25257,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "description": "This Idempotency-Key was already used for a different USDT0 transfer request, or an identical transfer was built from the same account in the same second.",
+            "description": "`idempotency_conflict`: this Idempotency-Key was already used for a different USDT0 transfer request, or an identical transfer was built from the same account in the same second. `route_leg_refused`: another transfer already continued the leg `routeAfter` names (a rebuild from the same account before the first one reached the ledger is not refused).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25238,6 +25271,17 @@
                       "code": "idempotency_conflict",
                       "error": "Conflict",
                       "message": "This Idempotency-Key was already used for a different USDT0 transfer request. Use a new key for a new request.",
+                      "path": "/v1/usdt0/transfers",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "route_leg_refused",
+                      "error": "Conflict",
+                      "message": "Another leg of this kind already continued the leg routeAfter names: a route charges its commission once.",
                       "path": "/v1/usdt0/transfers",
                       "timestamp": "2026-09-01T12:00:00.000Z"
                     }
@@ -28118,7 +28162,7 @@
             }
           },
           "400": {
-            "description": "`network_unsupported`: a dev (testnet) key. `validation_failed`: the source account does not exist, or `recipient` is not an address the destination takes. `trustline_missing`: the source does not trust USDC. `insufficient_balance`: it holds less USDC than the transfer takes, or too little XLM for the network fee and its reserve. `invalid_amount`: under 1 USDC, over the bridge limit, or not enough for the bridge fee. `quote_expired`: the bridge fee rose above `maxFee`. `provider_error`: the bridge contract refused the transfer in simulation.",
+            "description": "`network_unsupported`: a dev (testnet) key. `validation_failed`: the source account does not exist, or `recipient` is not an address the destination takes. `trustline_missing`: the source does not trust USDC. `insufficient_balance`: it holds less USDC than the transfer takes, or too little XLM for the network fee and its reserve. `invalid_amount`: under 1 USDC, over the bridge limit, or not enough for the bridge fee. `quote_expired`: the bridge fee rose above `maxFee`. `provider_error`: the bridge contract refused the transfer in simulation. `route_leg_refused`: `routeAfter` names no swap this transfer continues.",
             "content": {
               "application/json": {
                 "schema": {
@@ -28201,6 +28245,17 @@
                       "path": "/v1/cctp/transfers",
                       "timestamp": "2026-09-01T12:00:00.000Z"
                     }
+                  },
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "route_leg_refused",
+                      "error": "Bad Request",
+                      "message": "routeAfter does not name a leg this one continues: the swap must be a finished swap of this account into USDC.",
+                      "path": "/v1/cctp/transfers",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
                   }
                 }
               }
@@ -28211,6 +28266,29 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "`route_leg_refused`: another transfer already continued the swap `routeAfter` names. A rebuild from the same account before the first one reached the ledger is not refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "route_leg_refused": {
+                    "summary": "route_leg_refused: routeAfter names no earlier leg of this route that paid the commission",
+                    "value": {
+                      "statusCode": 409,
+                      "code": "route_leg_refused",
+                      "error": "Conflict",
+                      "message": "Another leg of this kind already continued the leg routeAfter names: a route charges its commission once.",
+                      "path": "/v1/cctp/transfers",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -33735,6 +33813,11 @@
                 "$ref": "#/components/schemas/MerchantFeeDto"
               }
             ]
+          },
+          "routeLeg": {
+            "type": "boolean",
+            "example": true,
+            "description": "Price this as a later leg of a chained route, whose commission an earlier leg pays: no commission. Only a price: the leg itself charges none only when created with `routeAfter` naming that leg."
           }
         },
         "description": "A cross-chain swap quote request: sell `amount` of `originAsset` on `originChain` for `destinationAsset` on `destinationChain`, paid to `recipient`. The cross-chain route prices it; a failed swap refunds `refundTo`.",
@@ -33984,6 +34067,35 @@
           "timeEstimateSeconds"
         ]
       },
+      "RouteAfterDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "swap",
+              "cross-chain-swap"
+            ],
+            "example": "swap",
+            "description": "`swap`: a Stellar swap (`POST /v1/swaps`). `cross-chain-swap`: a cross-chain swap (`POST /v1/cross-chain-swaps`) whose deposit address this USDT0 transfer pays."
+          },
+          "id": {
+            "type": "string",
+            "example": "cmd8x2k4p0001s60k9f3q7w2z",
+            "description": "Its id, as its create answered it."
+          },
+          "recordToken": {
+            "type": "string",
+            "example": "q6qkN3vV8m0X0eYJcZ5rVnq1M3j4WlA2f9yWkJ7T0bU",
+            "description": "With the shared public key: its `publicToken`, which the create answered. Other keys never send it."
+          }
+        },
+        "description": "The earlier leg of the same route, which paid the plan commission: a Stellar swap, or the cross-chain swap the USDT0 bridge pays.",
+        "required": [
+          "kind",
+          "id"
+        ]
+      },
       "CreateCrossChainSwapDto": {
         "type": "object",
         "properties": {
@@ -34113,6 +34225,14 @@
             "type": "string",
             "description": "Idempotency key. The Idempotency-Key header takes precedence over this field.",
             "example": "xswap-2026-10-02-001"
+          },
+          "routeAfter": {
+            "description": "The earlier leg of the same route, which paid the plan commission: this one then charges none. A `swap` into USDT0 on Stellar, finished within the last 30 minutes, continued by this swap of the USDT0 the bridge brings to one of its networks (`originChain`), for at most what that swap delivered. Anything else is `route_leg_refused`, never charged instead, and each leg is continued once.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouteAfterDto"
+              }
+            ]
           }
         },
         "description": "A cross-chain swap request: the quote fields plus an optional idempotency key. The answer carries a cross-chain deposit address to pay.",
@@ -47643,6 +47763,11 @@
             "type": "string",
             "example": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
             "description": "The account that would send it: the quote is simulated as that account. Omitted, a fixed mainnet account is used; the price is the same."
+          },
+          "routeLeg": {
+            "type": "boolean",
+            "example": true,
+            "description": "Price this as a later leg of a chained route, whose commission an earlier leg pays: no commission. Only a price: the leg itself charges none only when created with `routeAfter` naming that leg."
           }
         },
         "description": "A USDT0 quote request: how much USDT0 to send from Stellar, and to which network. The bridge contract is asked by simulation; nothing is persisted.",
@@ -47820,6 +47945,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/MerchantFeeDto"
+              }
+            ]
+          },
+          "routeAfter": {
+            "description": "The earlier leg of the same route, which paid the plan commission: this one then charges none. A `swap` into USDT0 that credited `source`, finished within the last 30 minutes, for at least `amount`; or a `cross-chain-swap` opened within the last 30 minutes, still waiting for its deposit, whose deposit address on `to` is `recipient` and which takes at least what arrives. Anything else is `route_leg_refused`, never charged instead, and each leg is continued once.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouteAfterDto"
               }
             ]
           }
@@ -50140,6 +50273,11 @@
             "type": "string",
             "example": "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
             "description": "The account that would send it. Only the commission depends on it: the account the commission is paid to pays none."
+          },
+          "routeLeg": {
+            "type": "boolean",
+            "example": true,
+            "description": "Price this as a later leg of a chained route, whose commission an earlier leg pays: no commission. Only a price: the leg itself charges none only when created with `routeAfter` naming that leg."
           }
         },
         "description": "A USDC transfer quote: how much USDC to send from Stellar, and to which network. The USDC bridge prices it; nothing is persisted.",
@@ -50296,6 +50434,14 @@
             "type": "string",
             "example": "0.07",
             "description": "The highest bridge fee (`maxFee` of a quote) the caller accepts. When the price has risen above it, nothing is built: `quote_expired`, quote again."
+          },
+          "routeAfter": {
+            "description": "The earlier leg of the same route, which paid the plan commission: this one then charges none. A `swap` into USDC that credited `source`, finished within the last 30 minutes, for at least `amount`. Anything else is `route_leg_refused`, never charged instead, and each leg is continued once.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RouteAfterDto"
+              }
+            ]
           }
         },
         "description": "A USDC transfer from Stellar: the holder, the destination network, the recipient there and the amount. The service builds the one Soroban transaction the holder signs and never holds a key.",
@@ -50685,6 +50831,7 @@
               "network_unsupported",
               "asset_unsupported",
               "merchant_fee_unsupported",
+              "route_leg_refused",
               "provider_error",
               "provider_unavailable",
               "quote_not_found",

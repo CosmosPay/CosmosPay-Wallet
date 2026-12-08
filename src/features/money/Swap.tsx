@@ -300,21 +300,43 @@ export function Swap({ store }: { store: WalletStore }) {
   const payUsd = from?.priceUsd && amt > 0 ? usd(amt * from.priceUsd) : null;
   const getUsd = to?.priceUsd && shownOut ? usd(Number(shownOut) * to.priceUsd) : null;
   const rate = shownOut && amt > 0 ? Number(shownOut) / amt : null;
+  // Bridges chained with another leg are one product, Cosmos Hyperbridge (the user's call,
+  // 2026-12-07), charging one commission; a lone bridge keeps its own name.
   const venue =
     !route || route.kind === 'none'
       ? ''
       : fresh?.kind === 'relay'
-        ? t('swapw.venue.relay', { network: store.networkName(fresh.q.relay.chain) })
+        ? fresh.q.toUsdt0 || fresh.q.last
+          ? t('swapw.venue.hyperbridge')
+          : t('swapw.venue.relay', { network: store.networkName(fresh.q.relay.chain) })
         : fresh?.kind === 'cctp'
           ? t('swapw.venue.cctp')
           : fresh?.kind === 'dexCctp'
-            ? `${t('swapw.venue.stellar')} + ${t('swapw.venue.cctp')}`
+            ? t('swapw.venue.hyperbridge')
             : route.kind === 'near'
           ? t('swapw.venue.near')
           : route.kind === 'usdt0'
             ? t('swapw.venue.usdt0')
             : t(`swapw.venue.${route.chain}`);
   const num = (v: string | number, dp = 7) => nf.amount(Number(v) || 0, dp);
+  // A chained route's commissions, leg by leg: it charges one, so the legs after it read 0 and are
+  // left out rather than shown as "+ 0".
+  const chainedFees = (
+    fresh?.kind === 'dexCctp'
+      ? [
+          [fresh.q.toUsdc.fee.amount, from?.symbol ?? ''],
+          [fresh.q.bridge.feeAmount, 'USDC'],
+        ]
+      : fresh?.kind === 'relay'
+        ? [
+            fresh.q.toUsdt0 ? [fresh.q.toUsdt0.fee.amount, from?.symbol ?? ''] : null,
+            [fresh.q.bridge.feeAmount, 'USDT0'],
+            fresh.q.last ? [fresh.q.last.fee.amount, fresh.q.last.fee.asset] : null,
+          ]
+        : []
+  )
+    .filter((p): p is [string, string] => !!p && Number(p[0]) > 0)
+    .map(([amount, code]) => `${num(amount)} ${code}`);
 
   // The button: what is missing, or the action.
   const cta = (() => {
@@ -586,24 +608,10 @@ export function Swap({ store }: { store: WalletStore }) {
                   <dd>{num(fresh.kind === 'cctp' ? fresh.q.maxFee : fresh.q.bridge.maxFee)} USDC</dd>
                 </div>
               )}
-              {fresh?.kind === 'dexCctp' && (
+              {chainedFees.length > 0 && (
                 <div>
-                  <dt>{t('swapw.relayFees')}</dt>
-                  <dd>{`${num(fresh.q.toUsdc.fee.amount)} ${from.symbol} + ${num(fresh.q.bridge.feeAmount)} USDC`}</dd>
-                </div>
-              )}
-              {fresh?.kind === 'relay' && (
-                <div>
-                  <dt>{t('swapw.relayFees')}</dt>
-                  <dd>
-                    {[
-                      fresh.q.toUsdt0 && `${num(fresh.q.toUsdt0.fee.amount)} ${from.symbol}`,
-                      `${num(fresh.q.bridge.feeAmount)} USDT0`,
-                      fresh.q.last && `${num(fresh.q.last.fee.amount)} ${fresh.q.last.fee.asset}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' + ')}
-                  </dd>
+                  <dt>{t(chainedFees.length > 1 ? 'swapw.relayFees' : 'swap.fee')}</dt>
+                  <dd>{chainedFees.join(' + ')}</dd>
                 </div>
               )}
               {(fresh?.kind === 'usdt0' || fresh?.kind === 'cctp') && Number(fresh.q.dust ?? 0) > 0 && (

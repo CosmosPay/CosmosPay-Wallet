@@ -124,7 +124,7 @@ import { useEasyRecovery, type EasyRecoveryClaimFailure } from '@/state/useEasyR
 import { MOUSE_NAV_GRACE_MS, NAV_REWIND_TIMEOUT_MS } from '@/constants/ui';
 import { expire, hydrate, invalidate, run } from '@/lib/query';
 import { bridgedAmount, evmAddressToBytes32, type Usdt0Route } from '@/lib/usdt0';
-import { atLeast, bridgeQuoteHonours, creditedUsdt0, landsDirectly, relayCandidates, relayMinimum, type RelayQuote } from '@/lib/usdt0Relay';
+import { atLeast, bridgeQuoteHonours, creditedUsdt0, landsDirectly, relayCandidates, relayFreeLegs, relayMinimum, type RelayQuote } from '@/lib/usdt0Relay';
 import { RELAY_BALANCE_READ_MS, RELAY_BALANCE_READS, USDT0_ROUTES_TTL_MS, USDT0_STELLAR } from '@/constants/usdt0';
 import { CCTP_ROUTES, USDC_STELLAR } from '@/constants/cctp';
 import { cctpHook, cctpMintRecipient, cctpRequoteHonours, dexCctpMinimum, type DexCctpQuote } from '@/lib/cctp';
@@ -298,6 +298,8 @@ import {
   type CrossChainNetwork,
   type Usdt0Quote,
   type CctpQuote,
+  type RouteAfter,
+  routeAfter,
   recoverySetupSponsored,
 } from '@/lib/cosmospay';
 import { useToast } from '@/state/useToast';
@@ -3213,6 +3215,7 @@ export function useWalletStore() {
       chain: NetworkId,
       quote: CctpQuote,
       bounds: { maxCommission: string; maxFee: string; minReceive: string },
+      after?: RouteAfter,
     ): Promise<{ hash: string; recipient: string }> => {
       if (!session) throw new Error(t('cctp.failed'));
       const route = CCTP_ROUTES.find((r) => r.chain === chain);
@@ -3221,7 +3224,14 @@ export function useWalletStore() {
       if (!route || route.domain !== quote.domain) throw new Error(t('cctp.failed'));
       const mintRecipient = cctpMintRecipient(route, recipient);
       if (!mintRecipient) throw new Error(t('cctp.failed'));
-      const transfer = await cpCreateCctpTransfer(apiKey, { source: session.publicKey, to: chain, recipient, amount, maxFee: bounds.maxFee });
+      const transfer = await cpCreateCctpTransfer(apiKey, {
+        source: session.publicKey,
+        to: chain,
+        recipient,
+        amount,
+        maxFee: bounds.maxFee,
+        ...(after ? { routeAfter: after } : {}),
+      });
       // Whether the forwarder also opens our Solana token account is the one thing taken from the
       // reply: either way the hook's bytes are the wallet's own and name only our key, and what it
       // costs is still held to the fee ceiling and the floor below.
@@ -3319,7 +3329,8 @@ export function useWalletStore() {
         destAssetIssuer: USDC_STELLAR.issuer,
         slippageBps,
       });
-      const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: toUsdc.destination.estimated, recipient });
+      // The route's commission is leg 1's: the bridge after it is priced, and later built, without one.
+      const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: toUsdc.destination.estimated, recipient, routeLeg: true });
       if (bridge.domain !== route.domain) return null;
       const minimum = dexCctpMinimum(toUsdc.destination.estimated, toUsdc.destination.minimum, bridge.amountReceived);
       return minimum ? { toUsdc, bridge, amount: bridge.amountReceived, minimum } : null;
@@ -3355,7 +3366,7 @@ export function useWalletStore() {
             guardSession(epoch);
             await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code: USDC_STELLAR.code, issuer: USDC_STELLAR.issuer });
           }
-          const { res } = await swapOnStellar(apiKey, epoch, amount, from, USDC_STELLAR, quote.toUsdc, slippageBps);
+          const { swap: leg1, res } = await swapOnStellar(apiKey, epoch, amount, from, USDC_STELLAR, quote.toUsdc, slippageBps);
           if (!res.submitted) throw new Error(res.reason || (res.resultCodes ? JSON.stringify(res.resultCodes) : t('swap.failed')));
           swapped = quote.toUsdc.destination.minimum;
           // Horizon can show the credit a moment after the gateway answers, so it is read again.
@@ -3371,13 +3382,19 @@ export function useWalletStore() {
           // Leg 2, priced for what leg 1 credited and held to what the person confirmed.
           const recipient = addressOnNetwork(chain);
           if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[chain].name }));
-          const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: usdc, recipient });
+          const bridge = await cpQuoteCctp(apiKey, { to: chain, amount: usdc, recipient, routeLeg: true });
           if (!cctpRequoteHonours(quote.bridge, quote.minimum, bridge)) throw new Error(t('xswap.relayPriceMoved'));
-          const { hash } = await usdcBridgeOut(apiKey, epoch, usdc, chain, bridge, {
-            maxCommission: bridge.feeAmount,
-            maxFee: bridge.maxFee,
-            minReceive: quote.minimum,
-          });
+          // Leg 1 paid the route's commission, so the bridge is built after it with none, and the
+          // guard holds the envelope to that: a commission in it is refused, never signed.
+          const { hash } = await usdcBridgeOut(
+            apiKey,
+            epoch,
+            usdc,
+            chain,
+            bridge,
+            { maxCommission: '0', maxFee: bridge.maxFee, minReceive: quote.minimum },
+            routeAfter('swap', leg1),
+          );
           report(EVENT.swapSubmitted, {
             category: 'transaction',
             props: { from: from.code, to: 'USDC', chain, amount, received: bridge.amountReceived, txHash: hash, crossChain: true, relay: 'usdc' },
@@ -3448,9 +3465,12 @@ export function useWalletStore() {
           const refundTo = addressOnNetwork(relay.chain);
           if (!refundTo) continue;
           try {
-            const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent });
+            // One commission for the whole route (lib/usdt0Relay.ts `relayFreeLegs`).
+            const direct = landsDirectly(relay, { chain: target, contract: dest.contract });
+            const free = relayFreeLegs(!!toUsdt0, !direct);
+            const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent, ...(free.bridge ? { routeLeg: true } : {}) });
             if (bridge.eid !== relay.eid) continue;
-            const last = landsDirectly(relay, { chain: target, contract: dest.contract })
+            const last = direct
               ? null
               : await cpQuoteCrossChainSwap(apiKey, {
                   originChain: relay.chain,
@@ -3461,6 +3481,7 @@ export function useWalletStore() {
                   recipient,
                   refundTo,
                   slippageBps,
+                  ...(free.last ? { routeLeg: true } : {}),
                 });
             const minimum = relayMinimum({ toUsdt0, bridge, last });
             if (!minimum) continue;
@@ -3511,8 +3532,10 @@ export function useWalletStore() {
           if (!recipient) throw new Error(t('xswap.noAddress', { chain: NETWORKS[target].name }));
           if (!refundTo) throw new Error(t('xswap.noAddress', { chain: NETWORKS[relay.chain].name }));
 
-          // Leg 1: Stellar's market to USDT0.
+          // Leg 1: Stellar's market to USDT0. When it runs, it pays the route's commission.
           let usdt0 = amount;
+          let leg1: { id: string; publicToken?: string } | null = null;
+          const free = relayFreeLegs(!!quote.toUsdt0, !!quote.last);
           if (quote.toUsdt0) {
             const line = (st: Awaited<ReturnType<typeof getAccountState>>) =>
               st.balances.find((b) => !b.isNative && b.code === USDT0_STELLAR.code && b.issuer === USDT0_STELLAR.issuer) ?? null;
@@ -3521,8 +3544,9 @@ export function useWalletStore() {
               guardSession(epoch);
               await stellarAddTrustline({ cfg: network, secret: await secretOf(session), account: session.publicKey, code: USDT0_STELLAR.code, issuer: USDT0_STELLAR.issuer });
             }
-            const { res } = await swapOnStellar(apiKey, epoch, amount, from, USDT0_STELLAR, quote.toUsdt0, slippageBps);
+            const { swap, res } = await swapOnStellar(apiKey, epoch, amount, from, USDT0_STELLAR, quote.toUsdt0, slippageBps);
             if (!res.submitted) throw new Error(res.reason || (res.resultCodes ? JSON.stringify(res.resultCodes) : t('swap.failed')));
+            leg1 = swap;
             // On the ledger now: whatever fails from here leaves USDT0 here, at least leg 1's floor.
             swapped = quote.toUsdt0.destination.minimum;
             // Horizon can show the credit a moment after the gateway answers, so it is read again.
@@ -3540,12 +3564,13 @@ export function useWalletStore() {
           // Leg 2's price, for what leg 1 actually credited.
           const sent = bridgedAmount(usdt0);
           if (!sent) throw new Error(t('usdt0.failed'));
-          const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent, source: session.publicKey });
+          const bridge = await cpQuoteUsdt0(apiKey, { to: relay.chain, amount: sent, source: session.publicKey, ...(free.bridge ? { routeLeg: true } : {}) });
           if (bridge.eid !== relay.eid || !bridgeQuoteHonours(sent, quote.bridge.feeBps, bridge)) throw new Error(t('xswap.mismatch'));
 
           // Leg 3, opened first: its deposit address is where the bridge pays. With no leg 3 the
           // bridge lands on this wallet's own address on the relay.
           let payTo = refundTo;
+          let leg3: { id: string; publicToken?: string } | null = null;
           if (quote.last) {
             const swap = await cpCreateCrossChainSwap(apiKey, {
               originChain: relay.chain,
@@ -3556,6 +3581,7 @@ export function useWalletStore() {
               recipient,
               refundTo,
               slippageBps,
+              ...(free.last && leg1 ? { routeAfter: routeAfter('swap', leg1) } : {}),
             });
             if (
               !sameNetworkAddress(target, swap.recipient, recipient) ||
@@ -3570,7 +3596,13 @@ export function useWalletStore() {
             }
             if (!atLeast(swap.amountOutEstimated, quote.minimum)) throw new Error(t('xswap.relayPriceMoved'));
             payTo = swap.depositAddress;
+            leg3 = swap;
           }
+
+          // The leg that paid the route's commission: leg 1, else leg 3 (paying from USDT0 already
+          // here, the bridge continues the cross-chain swap whose deposit it pays).
+          const bridgeAfter = !free.bridge ? null : leg1 ? routeAfter('swap', leg1) : leg3 ? routeAfter('cross-chain-swap', leg3) : null;
+          if (free.bridge && !bridgeAfter) throw new Error(t('usdt0.failed'));
 
           // Leg 2: the bridge, held to the template like every USDT0 transfer, paying `payTo`.
           const transfer = await cpCreateUsdt0Transfer(apiKey, {
@@ -3579,6 +3611,7 @@ export function useWalletStore() {
             recipient: payTo,
             amount: sent,
             idempotencyKey: crypto.randomUUID(),
+            ...(bridgeAfter ? { routeAfter: bridgeAfter } : {}),
           });
           assertSafeToSign(network, transfer.xdr, {
             signer: session.publicKey,
@@ -3587,7 +3620,8 @@ export function useWalletStore() {
             maxSend: sent,
             minReceive: bridge.amountReceived,
             maxNativeFee: quote.bridge.nativeFeeLimit,
-            maxCommission: bridge.feeAmount,
+            // A bridge after a leg that paid is built with no commission, and a wrapper is refused.
+            maxCommission: free.bridge ? '0' : bridge.feeAmount,
             dstEid: relay.eid,
             recipient: payTo,
           });
