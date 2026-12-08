@@ -7,6 +7,8 @@ updates:
   # npm dependencies (incl. transitive fixes / lockfile + overrides bumps).
   - package-ecosystem: npm
     directory: /
+    # Changes go feature -> dev -> main; an update is one more change into dev.
+    target-branch: dev
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
@@ -18,10 +20,16 @@ updates:
       # One PR for all non-breaking updates to cut noise; majors stay separate.
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The npm half of Tauri moves with its Rust crates (src-tauri/Cargo.toml): the CLI
+      # refuses a build whose major/minor differ, so a Tauri minor goes in by hand, both together.
+      - dependency-name: '@tauri-apps/*'
+        update-types: ['version-update:semver-minor', 'version-update:semver-major']
 
   # Keep the GitHub Actions used by the workflows on their latest versions too.
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
     labels: ['ci']
