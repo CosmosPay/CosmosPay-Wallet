@@ -16,10 +16,17 @@
  * Listening only happens while the wallet is unlocked. A request that arrives while it is locked
  * stays with the SDK and is shown on the next unlock (`getPendingSessionRequests`); a proposal
  * that arrives then is not (the SDK keeps no Verify verdict for it) and the site shows its QR again.
+ *
+ * A site on the same phone opens the wallet by LINK instead of a QR (`src/lib/walletConnectLinks.ts`):
+ * the link is held until the wallet is unlocked, a loader stands in for what it announced until
+ * that arrives (`wcWait`), and once the person answers, the wallet hands them back to the site
+ * (`wcReturnAction`). A 1-Click Auth request (`session_authenticate`, `src/lib/walletConnectAuth.ts`)
+ * connects and signs the site in with one approval. Every call to the SDK is bounded in time and
+ * a failure for want of a network says so (`src/lib/walletConnectNet.ts`): nothing spins forever.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChainNet } from '@/constants/chains';
-import { WC_BINDINGS_KEY, WC_QUEUE_MAX } from '@/constants/walletConnect';
+import { WC_BINDINGS_KEY, WC_LINK_WAIT_MS, WC_NAMESPACE, WC_QUEUE_MAX, WC_RELAY_DOWN_NOTICE_MS, WC_SDK_TIMEOUT_MS } from '@/constants/walletConnect';
 import { EVENT } from '@/constants/telemetry';
 import { storageGet, storageSet } from '@/lib/storage';
 import { reportError } from '@/lib/telemetry';
@@ -30,6 +37,7 @@ import {
   offeredChains,
   parseWcUri,
   wcBindingCurrent,
+  wcMovedNamespaces,
   wcProposalProblem,
   wcRouteRequest,
   wcSupported,
@@ -44,18 +52,28 @@ import type { EvmReview } from '@/lib/evmReview';
 import {
   wcApprovedNamespaces,
   wcClient,
+  wcDispatchEnvelope,
   wcErrorResponse,
+  wcOnRelay,
   wcResult,
+  type WcAuthEvent,
   type WcProposalEvent,
   type WcRequestEvent,
   type WcSession,
 } from '@/lib/walletConnectClient';
+import type { WcAuthReview } from '@/lib/walletConnectAuth';
+import { parseWcLink, wcReturnAction, type WcLink } from '@/lib/walletConnectLinks';
+import { deviceOnline, onDeviceNetwork, onWcLink, returnToSite, wcSelfPage } from '@/lib/walletConnectNative';
+import { wcNetFailure, wcWithin } from '@/lib/walletConnectNet';
+import { buildKind, osName } from '@/lib/platform';
 
 /** A site, as it describes itself. Its name is its claim; its host is what the person checks. */
 export interface WcPeer {
   name: string;
   url: string;
   host: string;
+  /** How the site's app is opened again (its metadata's `redirect`), for the way back after a link. */
+  redirect?: { native?: string; universal?: string };
 }
 
 export type WcPending =
@@ -67,6 +85,12 @@ export type WcPending =
       /** The chain ids the session would hold. */
       chains: number[];
       problem: WcProposalProblem | null;
+      /**
+       * A sign-in asked with the connection (`connect({ authentication })`, the SDK's newer 1-Click
+       * Auth): each request read like a `session_authenticate` one, signed on approval and sent
+       * with it. Null for a plain proposal.
+       */
+      auth: WcProposalAuth | null;
     }
   | {
       kind: 'request';
@@ -79,10 +103,50 @@ export type WcPending =
       method: string;
       params: unknown;
       review: EvmReview;
+    }
+  | {
+      /** A 1-Click Auth: connect and sign in with one approval (`src/lib/walletConnectAuth.ts`). */
+      kind: 'auth';
+      id: number;
+      peer: WcPeer;
+      verify: WcVerify;
+      review: WcAuthReview;
+      /** As the site sent them: what the request is read against again before it is signed. */
+      payload: unknown;
+      expiry: number | null;
+      verifiedOrigin: string | null;
     };
+
+/** The sign-in requests a proposal carries, as read and as sent (read again on approval). */
+export interface WcProposalAuth {
+  reviews: WcAuthReview[];
+  payloads: unknown[];
+  expiry: number | null;
+  verifiedOrigin: string | null;
+}
 
 type PendingProposal = Extract<WcPending, { kind: 'proposal' }>;
 type PendingRequest = Extract<WcPending, { kind: 'request' }>;
+type PendingAuth = Extract<WcPending, { kind: 'auth' }>;
+
+/**
+ * What a link that opened the wallet announced and the wallet waits for: a proposal or a 1-Click
+ * Auth after a pairing link, a request (the one `requestId` names, or the next) after a request
+ * link. `failed` when it did not arrive in `WC_LINK_WAIT_MS` or the pairing failed; `offline` when
+ * that was for want of a network.
+ */
+export interface WcWait {
+  kind: 'pair' | 'request' | 'any';
+  requestId: number | null;
+  failed: boolean;
+  offline: boolean;
+}
+
+/** Sessions approved for the account the person just switched away from, offered to follow them. */
+export interface WcMove {
+  topics: string[];
+  account: string;
+}
 
 export interface WcSessionView {
   topic: string;
@@ -110,9 +174,14 @@ export interface WalletConnectDeps {
    * past the gate (the request stays waiting); throws when it is refused or fails.
    */
   sign: (review: EvmReview, peer: WcPeer) => Promise<string | null>;
+  /**
+   * Sign every `personal_sign` in `reviews` behind ONE pass of the signing gate (a 1-Click Auth's
+   * message, once per network). Null when the gate was not passed; throws when refused or failed.
+   */
+  signMessages: (reviews: EvmReview[], peer: WcPeer) => Promise<string[] | null>;
 }
 
-function peerOf(meta: { name?: unknown; url?: unknown } | undefined): WcPeer {
+function peerOf(meta: { name?: unknown; url?: unknown; redirect?: unknown } | undefined): WcPeer {
   const url = typeof meta?.url === 'string' ? meta.url : '';
   let host = '';
   try {
@@ -121,7 +190,9 @@ function peerOf(meta: { name?: unknown; url?: unknown } | undefined): WcPeer {
     host = url;
   }
   const name = typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : host;
-  return { name, url, host };
+  const r = meta?.redirect && typeof meta.redirect === 'object' ? (meta.redirect as { native?: unknown; universal?: unknown }) : null;
+  const redirect = r ? { native: typeof r.native === 'string' ? r.native : undefined, universal: typeof r.universal === 'string' ? r.universal : undefined } : undefined;
+  return { name, url, host, redirect };
 }
 
 function chainsOfSession(s: WcSession): number[] {
@@ -138,6 +209,15 @@ function failureText(e: unknown, t: WalletConnectDeps['t'], fallback: string): s
 
 /** The request review (`lib/evmReview.ts`), loaded when a request arrives: it carries the curve. */
 const reviewLib = () => import('@/lib/evmReview');
+
+/** The 1-Click Auth reading (`lib/walletConnectAuth.ts`), loaded when one arrives: it carries the SDK's formatter. */
+const authLib = () => import('@/lib/walletConnectAuth');
+
+/** An SDK call, bounded: past `WC_SDK_TIMEOUT_MS` it is an error, never a hang. */
+const sdk = <T>(p: Promise<T>, what: string): Promise<T> => wcWithin(p, WC_SDK_TIMEOUT_MS, what);
+
+/** The key an answered item's way back is kept under. */
+const itemKey = (p: { kind: string; id: number }) => `${p.kind}:${p.id}`;
 
 export function useWalletConnect(d: WalletConnectDeps) {
   // The queue lives in a ref (the event handlers need to know at once whether something was
@@ -156,6 +236,87 @@ export function useWalletConnect(d: WalletConnectDeps) {
   const deps = useRef(d);
   deps.current = d;
 
+  /* -------------------------------------- links, waits and the network (Gold) */
+
+  /** What a link announced, while the wallet waits for it; `quiet` waits show no loader. */
+  type WaitEntry = WcWait & { quiet: boolean; via: 'link' | 'linkMode'; seq: number };
+  const waitRef = useRef<WaitEntry | null>(null);
+  const [wait, setWaitView] = useState<WaitEntry | null>(null);
+  const waitSeq = useRef(0);
+  const setWait = useCallback((next: WaitEntry | null) => {
+    waitRef.current = next;
+    setWaitView(next);
+  }, []);
+  /** Items that came in by a link, and how: only those are handed back to the site once answered. */
+  const viaRef = useRef(new Map<string, 'link' | 'linkMode'>());
+  const [relayUp, setRelayUp] = useState(true);
+  const relayUpRef = useRef(true);
+  const [online, setOnline] = useState(deviceOnline);
+  useEffect(() => onDeviceNetwork(setOnline), []);
+  /** Whether a failure was for want of a network (the relay down, the device offline, a timeout). */
+  const netFailure = (e: unknown) => wcNetFailure(e, relayUpRef.current, deviceOnline());
+
+  const startWait = useCallback(
+    (kind: WcWait['kind'], requestId: number | null, via: WaitEntry['via'], quiet: boolean): number => {
+      const seq = ++waitSeq.current;
+      setWait({ kind, requestId, failed: false, offline: false, quiet, via, seq });
+      return seq;
+    },
+    [setWait],
+  );
+  const failWait = useCallback(
+    (seq: number, offline: boolean) => {
+      const w = waitRef.current;
+      if (!w || w.seq !== seq) return;
+      setWait(w.quiet ? null : { ...w, failed: true, offline });
+    },
+    [setWait],
+  );
+  /**
+   * An item arrived: if it is what the link announced, the wait is over and the item goes back by
+   * link once answered. True when it was (a request answered with no sheet uses that to go back).
+   */
+  const settleWait = useCallback(
+    (p: { kind: WcPending['kind']; id: number }): boolean => {
+      const w = waitRef.current;
+      if (!w) return false;
+      const fits = w.kind === 'any' || (w.kind === 'pair' ? p.kind !== 'request' : p.kind === 'request' && (w.requestId === null || w.requestId === p.id));
+      if (!fits) return false;
+      viaRef.current.set(itemKey(p), w.via);
+      setWait(null);
+      return true;
+    },
+    [setWait],
+  );
+  // A wait that is not answered in time says so instead of spinning.
+  useEffect(() => {
+    if (!wait || wait.failed) return;
+    const seq = wait.seq;
+    const timer = setTimeout(() => failWait(seq, !relayUpRef.current || !deviceOnline()), WC_LINK_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [wait, failWait]);
+
+  /**
+   * After an item that came in by a link is answered: back to the site (its app, or whatever was
+   * in front before on Android), or a note saying where to go (iOS). Link Mode's answer already
+   * opens the site, and a QR's site is on another device: neither goes anywhere.
+   */
+  const returnAfter = useCallback((p: { kind: string; id: number; peer: WcPeer }) => {
+    const via = viaRef.current.get(itemKey(p));
+    viaRef.current.delete(itemKey(p));
+    if (via !== 'link') return;
+    const { t, flash } = deps.current;
+    const note = () => flash(t('wc.backToSite', { site: p.peer.host || p.peer.name }), 'info');
+    const action = wcReturnAction(p.peer.redirect, buildKind(), osName());
+    if (action.kind === 'note') return note();
+    if (action.kind === 'none') return;
+    void returnToSite(action).then((ok) => {
+      if (ok) return;
+      if (action.kind === 'url' && osName() === 'android') void returnToSite({ kind: 'background' });
+      else note();
+    });
+  }, []);
+
   const saveBindings = useCallback(async (next: Record<string, WcBinding>) => {
     bindingsRef.current = next;
     setBindings(next);
@@ -172,15 +333,16 @@ export function useWalletConnect(d: WalletConnectDeps) {
       const q = queueRef.current;
       if (q.some((x) => x.kind === p.kind && x.id === p.id) || q.length >= WC_QUEUE_MAX) return false;
       setQ([...q, p]);
+      settleWait(p);
       return true;
     },
-    [setQ],
+    [setQ, settleWait],
   );
   const drop = useCallback((pred: (p: WcPending) => boolean) => setQ(queueRef.current.filter((p) => !pred(p))), [setQ]);
 
   const respond = useCallback(async (topic: string, id: number, result: { ok: true; value: unknown } | { ok: false; error: WcError }) => {
     const kit = await wcClient();
-    await kit.respondSessionRequest({ topic, response: result.ok ? wcResult(id, result.value) : wcErrorResponse(id, result.error) });
+    await sdk(kit.respondSessionRequest({ topic, response: result.ok ? wcResult(id, result.value) : wcErrorResponse(id, result.error) }), 'respondSessionRequest');
   }, []);
 
   /* ------------------------------------------------------------ events */
@@ -198,27 +360,47 @@ export function useWalletConnect(d: WalletConnectDeps) {
     attaching.current ??= (async () => {
       const kit = await wcClient();
 
-      const onProposal = (ev: WcProposalEvent) => {
+      const onProposal = async (ev: WcProposalEvent) => {
         const { env, account } = deps.current;
         const p = ev.params;
+        const peer = peerOf(p.proposer?.metadata);
+        // A sign-in asked with the connection: read like a `session_authenticate` request.
+        const asked = (p as { requests?: { authentication?: unknown } }).requests?.authentication;
+        let auth: WcProposalAuth | null = null;
+        if (Array.isArray(asked) && asked.length) {
+          const lib = await authLib();
+          const origin = (ev.verifyContext as { verified?: { origin?: unknown } } | undefined)?.verified?.origin;
+          const verifiedOrigin = typeof origin === 'string' ? origin : null;
+          const expiry = typeof p.expiryTimestamp === 'number' ? p.expiryTimestamp : null;
+          const payloads = asked.slice(0, 4);
+          auth = { reviews: payloads.map((payload) => lib.readAuthRequest({ payload, expiry, siteUrl: peer.url, verifiedOrigin, env, account })), payloads, expiry, verifiedOrigin };
+        }
         setPairing(false);
         enqueue({
           kind: 'proposal',
           id: ev.id,
-          peer: peerOf(p.proposer?.metadata),
+          peer,
           verify: wcVerifyState(ev.verifyContext),
           chains: offeredChains(p.requiredNamespaces, p.optionalNamespaces, env),
           problem: wcProposalProblem(p.requiredNamespaces, p.optionalNamespaces, env, account),
+          auth,
         });
       };
+      const onProposalEvent = (ev: WcProposalEvent) => void onProposal(ev).catch((e) => reportError(EVENT.walletConnectError, e, { where: 'proposal' }));
 
       const onRequest = async (ev: WcRequestEvent) => {
         const { env, account, walletId, t, flash } = deps.current;
         const session = kit.getActiveSessions()[ev.topic];
         const peer = peerOf(session?.peer?.metadata);
+        // Answered with no sheet (refused, or a chain switch): a link that announced it still
+        // ends, and the person still goes back to the site.
+        const answered = () => {
+          if (settleWait({ kind: 'request', id: ev.id })) returnAfter({ kind: 'request', id: ev.id, peer });
+        };
         const refuse = async (error: WcError, key: string) => {
           await respond(ev.topic, ev.id, { ok: false, error }).catch(() => {});
           flash(t(key, { site: peer.host || peer.name }), 'err');
+          answered();
         };
         if (!session) return refuse(WC_ERR.unsupportedAccounts, 'wc.err.account');
         const { request, chainId } = ev.params;
@@ -229,14 +411,32 @@ export function useWalletConnect(d: WalletConnectDeps) {
         if (route.method === 'wallet_switchEthereumChain') {
           const target = wcSwitchTarget(session, route.params, env);
           if ('error' in target) return refuse(target.error, 'wc.err.chain');
-          await kit.emitSessionEvent({ topic: ev.topic, event: { name: 'chainChanged', data: target.chainId }, chainId: `eip155:${target.chainId}` }).catch(() => {});
+          await sdk(kit.emitSessionEvent({ topic: ev.topic, event: { name: 'chainChanged', data: target.chainId }, chainId: `eip155:${target.chainId}` }), 'emitSessionEvent').catch(() => {});
           await respond(ev.topic, ev.id, { ok: true, value: null }).catch(() => {});
+          answered();
           return;
         }
         const review = (await reviewLib()).reviewEvmRequest({ method: route.method, params: route.params, chainId: route.chainId, account, env });
         const added = enqueue({ kind: 'request', id: ev.id, topic: ev.topic, peer, verify: wcVerifyState(ev.verifyContext), chain: chainId, method: request.method, params: request.params, review });
         if (!added && !queueRef.current.some((x) => x.kind === 'request' && x.id === ev.id)) await refuse(WC_ERR.userRejected, 'wc.err.busy');
       };
+
+      // A 1-Click Auth: read here, shown with the proposal's facts and the message, signed on approval.
+      const onAuth = async (ev: WcAuthEvent) => {
+        const { env, account } = deps.current;
+        const p = ev.params;
+        const peer = peerOf(p.requester?.metadata);
+        const origin = (ev.verifyContext as { verified?: { origin?: unknown } } | undefined)?.verified?.origin;
+        const verifiedOrigin = typeof origin === 'string' ? origin : null;
+        const expiry = typeof p.expiryTimestamp === 'number' ? p.expiryTimestamp : null;
+        const review = (await authLib()).readAuthRequest({ payload: p.authPayload, expiry, siteUrl: peer.url, verifiedOrigin, env, account });
+        setPairing(false);
+        const added = enqueue({ kind: 'auth', id: ev.id, peer, verify: wcVerifyState(ev.verifyContext), review, payload: p.authPayload, expiry, verifiedOrigin });
+        if (!added && !queueRef.current.some((x) => x.kind === 'auth' && x.id === ev.id)) {
+          await sdk(kit.rejectSessionAuthenticate({ id: ev.id, reason: WC_ERR.userRejected }), 'rejectSessionAuthenticate').catch(() => {});
+        }
+      };
+      const onAuthEvent = (ev: WcAuthEvent) => void onAuth(ev).catch((e) => reportError(EVENT.walletConnectError, e, { where: 'authenticate' }));
 
       const onDelete = (ev: { topic: string }) => {
         drop((x) => x.kind === 'request' && x.topic === ev.topic);
@@ -248,19 +448,36 @@ export function useWalletConnect(d: WalletConnectDeps) {
       const onExpire = (ev: { id: number }) => drop((x) => x.id === ev.id);
       const onRequestEvent = (ev: WcRequestEvent) => void onRequest(ev).catch((e) => reportError(EVENT.walletConnectError, e, { where: 'request' }));
 
-      kit.on('session_proposal', onProposal);
+      kit.on('session_proposal', onProposalEvent);
       kit.on('session_request', onRequestEvent);
       kit.on('session_delete', onDelete);
       kit.on('proposal_expire', onExpire);
       kit.on('session_request_expire', onExpire);
+      // Listening for it is also what tells the SDK to drop a 1-Click Auth site's fallback proposal.
+      kit.on('session_authenticate', onAuthEvent);
+      // The relay's socket drops and comes back on its own (a ping missed, the app resumed): the
+      // notice waits a moment before saying so, the failure reading (`netFailure`) does not.
+      let downTimer: ReturnType<typeof setTimeout> | undefined;
+      const stopRelayEvents = wcOnRelay(kit, (up) => {
+        relayUpRef.current = up;
+        clearTimeout(downTimer);
+        if (up) setRelayUp(true);
+        else downTimer = setTimeout(() => setRelayUp(relayUpRef.current), WC_RELAY_DOWN_NOTICE_MS);
+      });
+      const stopRelay = () => {
+        clearTimeout(downTimer);
+        stopRelayEvents();
+      };
       attachedRef.current = {
         kit,
         detach: () => {
-          kit.off('session_proposal', onProposal);
+          kit.off('session_proposal', onProposalEvent);
           kit.off('session_request', onRequestEvent);
           kit.off('session_delete', onDelete);
           kit.off('proposal_expire', onExpire);
           kit.off('session_request_expire', onExpire);
+          kit.off('session_authenticate', onAuthEvent);
+          stopRelay();
         },
       };
       // What arrived while the wallet was locked.
@@ -271,14 +488,18 @@ export function useWalletConnect(d: WalletConnectDeps) {
       attaching.current = null;
     });
     return attaching.current;
-  }, [enqueue, drop, refreshSessions, respond, saveBindings]);
+  }, [enqueue, drop, refreshSessions, respond, saveBindings, settleWait, returnAfter]);
 
   const detach = useCallback(() => {
     attachedRef.current?.detach();
     attachedRef.current = null;
     setQ([]);
     setPairing(false);
-  }, [setQ]);
+    setWait(null);
+    viaRef.current.clear();
+    relayUpRef.current = true;
+    setRelayUp(true);
+  }, [setQ, setWait]);
 
   useEffect(() => {
     if (!d.enabled || !d.active) {
@@ -308,6 +529,25 @@ export function useWalletConnect(d: WalletConnectDeps) {
 
   /* ------------------------------------------------------------ actions */
 
+  /** Pair with the site behind a checked `wc:` URI; what failed, when it did, for the caller to say. */
+  const pairWith = useCallback(
+    async (uri: string): Promise<'ok' | 'failed' | 'offline'> => {
+      setPairing(true);
+      try {
+        // Listening first: the site's proposal can arrive before `pair` resolves.
+        const kit = await sdk(attach(), 'start');
+        await sdk(kit.pair({ uri }), 'pair');
+        return 'ok';
+      } catch (e) {
+        setPairing(false);
+        reportError(EVENT.walletConnectError, e, { where: 'pair' });
+        return netFailure(e) ? 'offline' : 'failed';
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [attach],
+  );
+
   /** Pair with the site behind a `wc:` URI (scanned or pasted). False when it is not one. */
   const wcPair = useCallback(async (text: string): Promise<boolean> => {
     const { t, flash, enabled } = deps.current;
@@ -317,61 +557,159 @@ export function useWalletConnect(d: WalletConnectDeps) {
       return false;
     }
     if (!deps.current.active) return false;
-    setPairing(true);
-    try {
-      // Listening first: the site's proposal can arrive before `pair` resolves.
-      const kit = await attach();
-      await kit.pair({ uri: parsed.uri });
-      return true;
-    } catch (e) {
+    const res = await pairWith(parsed.uri);
+    if (res !== 'ok') flash(t(res === 'offline' ? 'wc.err.offline' : 'wc.pairFailed'), 'err');
+    return res === 'ok';
+  }, [pairWith]);
+
+  // Paired, and the site never sent its proposal: said, never a spinner left running (a link's
+  // own wait says it on its loader instead).
+  useEffect(() => {
+    if (!pairing) return;
+    const timer = setTimeout(() => {
       setPairing(false);
-      flash(t('wc.pairFailed'), 'err');
-      reportError(EVENT.walletConnectError, e, { where: 'pair' });
-      return false;
-    }
-  }, [attach]);
+      if (waitRef.current) return;
+      const { t, flash } = deps.current;
+      flash(t(!relayUpRef.current || !deviceOnline() ? 'wc.err.offline' : 'wc.err.noAnswer'), 'err');
+    }, WC_LINK_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [pairing]);
+
+  /* --------------------------------------------- links that open the wallet */
+
+  /**
+   * Act on a link that opened the wallet, once it is unlocked: pair and wait for the proposal or
+   * 1-Click Auth (a loader meanwhile), hand a Link Mode envelope to the SDK, or wait for the request
+   * a session sent. A bare "come to the front" waits quietly: no loader, but what arrives next
+   * still goes back to the site once answered.
+   */
+  const openLink = useCallback(
+    async (link: WcLink) => {
+      if (link.kind === 'pair') {
+        const seq = startWait('pair', null, 'link', false);
+        const res = await pairWith(link.uri);
+        if (res !== 'ok') failWait(seq, res === 'offline');
+        return;
+      }
+      if (link.kind === 'envelope') {
+        const seq = startWait('any', null, 'linkMode', false);
+        try {
+          wcDispatchEnvelope(await sdk(attach(), 'start'), link.topic, link.message);
+        } catch (e) {
+          failWait(seq, netFailure(e));
+          reportError(EVENT.walletConnectError, e, { where: 'link' });
+        }
+        return;
+      }
+      if (link.kind === 'request') {
+        const queued = queueRef.current.find(
+          (x) => x.kind === 'request' && (link.requestId !== null ? x.id === link.requestId : link.topic === null || x.topic === link.topic),
+        );
+        if (queued) viaRef.current.set(itemKey(queued), 'link');
+        else startWait('request', link.requestId, 'link', false);
+        return;
+      }
+      startWait('any', null, 'link', true);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [attach, pairWith, startWait, failWait],
+  );
+
+  // Links are taken as they come and held until the wallet is unlocked (a few at most).
+  const heldLinks = useRef<WcLink[]>([]);
+  const [linkTick, setLinkTick] = useState(0);
+  useEffect(() => {
+    if (!d.enabled) return;
+    return onWcLink((url) => {
+      const link = parseWcLink(url, { selfPage: wcSelfPage() });
+      if (!link) return;
+      heldLinks.current = [...heldLinks.current, link].slice(-3);
+      setLinkTick((n) => n + 1);
+    });
+  }, [d.enabled]);
+  useEffect(() => {
+    if (!d.enabled || !d.active || !heldLinks.current.length) return;
+    for (const link of heldLinks.current.splice(0)) void openLink(link).catch((e) => reportError(EVENT.walletConnectError, e, { where: 'link' }));
+  }, [d.enabled, d.active, linkTick, openLink]);
+
+  /** Put away a loader whose wait failed. */
+  const wcDismissWait = useCallback(() => setWait(null), [setWait]);
 
   const proposalOf = (id: number) => queueRef.current.find((p): p is PendingProposal => p.kind === 'proposal' && p.id === id);
   const requestOf = (id: number) => queueRef.current.find((p): p is PendingRequest => p.kind === 'request' && p.id === id);
+  const authOf = (id: number) => queueRef.current.find((p): p is PendingAuth => p.kind === 'auth' && p.id === id);
 
   /** Approve a proposal for the wallet as it is now; refused when it can no longer be honoured. */
   const wcApproveProposal = useCallback(
     async (id: number) => {
       const p = proposalOf(id);
       if (!p) return;
-      const { env, account, walletId, t, flash } = deps.current;
-      drop((x) => x.kind === 'proposal' && x.id === id);
+      const { env, account, walletId, t, flash, signMessages } = deps.current;
       const kit = await wcClient();
       const raw = Object.values(kit.getPendingSessionProposals()).find((x) => x.id === id);
       const problem = raw ? wcProposalProblem(raw.requiredNamespaces, raw.optionalNamespaces, env, account) : 'chains';
-      try {
-        if (p.verify === 'threat' || problem || !raw || !account || !walletId) {
-          await kit.rejectSession({ id, reason: problem ? WC_PROPOSAL_ERRORS[problem] : WC_ERR.userRejected }).catch(() => {});
-          flash(t('wc.notConnected'), 'err');
-          return;
+      const refuse = async (reason: WcError, msg: string) => {
+        drop((x) => x.kind === 'proposal' && x.id === id);
+        await sdk(kit.rejectSession({ id, reason }), 'rejectSession').catch(() => {});
+        flash(msg, 'err');
+      };
+      if (p.verify === 'threat' || problem || !raw || !account || !walletId) {
+        return refuse(problem ? WC_PROPOSAL_ERRORS[problem] : WC_ERR.userRejected, t('wc.notConnected'));
+      }
+      // The sign-in asked with it is signed first, read again as the wallet is now: a gate that is
+      // not passed leaves the proposal waiting, as a request's does.
+      let authentication: Awaited<ReturnType<Awaited<ReturnType<typeof authLib>>['authCacaos']>> | undefined;
+      if (p.auth) {
+        const lib = await authLib();
+        const { payloads, expiry, verifiedOrigin } = p.auth;
+        const reads = payloads.map((payload) => lib.readAuthRequest({ payload, expiry, siteUrl: p.peer.url, verifiedOrigin, env, account }));
+        const bad = reads.find((r) => r.problem || !r.payload);
+        if (bad) return refuse(WC_ERR.userRejected, t(`wc.auth.problem.${bad.problem ?? 'format'}`));
+        const messages = reads.map((r) => lib.authMessages(r, account));
+        const reviews = lib.authSignReviews(messages.flat(), account, env);
+        const refused = reviews.find((r) => r.refusal || !r.request);
+        if (!reviews.length || refused) return refuse(WC_ERR.userRejected, t(refused?.refusal ?? 'approve.evm.err.params'));
+        let signatures: string[] | null;
+        try {
+          signatures = await signMessages(reviews, p.peer);
+        } catch (e) {
+          return refuse(WC_ERR.userRejected, failureText(e, t, t('wc.connectFailed')));
         }
+        if (signatures === null) return;
+        let at = 0;
+        authentication = reads.flatMap((r, i) => lib.authCacaos(r.payload!, messages[i], signatures.slice(at, (at += messages[i].length))));
+      }
+      drop((x) => x.kind === 'proposal' && x.id === id);
+      try {
         const namespaces = await wcApprovedNamespaces(raw, wcSupported(env, account));
-        const session = await kit.approveSession({ id, namespaces });
+        const session = await sdk(
+          kit.approveSession({ id, namespaces, ...(authentication && { proposalRequestsResponses: { authentication } }) }),
+          'approveSession',
+        );
         await saveBindings({ ...bindingsRef.current, [session.topic]: { walletId, env, account } });
-        await refreshSessions();
-        flash(t('wc.connected', { site: p.peer.host || p.peer.name }), 'ok');
+        await refreshSessions().catch(() => {});
+        flash(t(authentication ? 'wc.auth.done' : 'wc.connected', { site: p.peer.host || p.peer.name }), 'ok');
+        returnAfter(p);
       } catch (e) {
-        flash(t('wc.connectFailed'), 'err');
+        flash(t(netFailure(e) ? 'wc.err.offline' : 'wc.connectFailed'), 'err');
         reportError(EVENT.walletConnectError, e, { where: 'approve' });
-        await kit.rejectSession({ id, reason: WC_ERR.userRejected }).catch(() => {});
+        await sdk(kit.rejectSession({ id, reason: WC_ERR.userRejected }), 'rejectSession').catch(() => {});
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drop, refreshSessions, saveBindings],
+    [drop, refreshSessions, saveBindings, returnAfter],
   );
 
   const wcRejectProposal = useCallback(
     async (id: number) => {
+      const p = proposalOf(id);
       drop((x) => x.kind === 'proposal' && x.id === id);
       const kit = await wcClient();
-      await kit.rejectSession({ id, reason: WC_ERR.userRejected }).catch(() => {});
+      await sdk(kit.rejectSession({ id, reason: WC_ERR.userRejected }), 'rejectSession').catch(() => {});
+      if (p) returnAfter(p);
     },
-    [drop],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drop, returnAfter],
   );
 
   /**
@@ -412,13 +750,14 @@ export function useWalletConnect(d: WalletConnectDeps) {
         finish();
         await respond(p.topic, id, { ok: true, value });
         flash(t(review.request.kind === 'sendTransaction' ? 'wc.sent' : 'wc.signed'), 'ok');
+        returnAfter(p);
       } catch (e) {
         const failure = evmFailure(e);
-        await fail(failure, failureText(e, t, failure.message));
+        await fail(failure, netFailure(e) ? t('wc.err.offline') : failureText(e, t, failure.message));
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drop, respond],
+    [drop, respond, returnAfter],
   );
 
   const wcRejectRequest = useCallback(
@@ -428,9 +767,71 @@ export function useWalletConnect(d: WalletConnectDeps) {
       drop((x) => x.kind === 'request' && x.id === id);
       const refusal = p.review.refusal ? { code: p.review.refusalCode, message: p.review.refusalMessage || 'Refused.' } : WC_ERR.userRejected;
       await respond(p.topic, id, { ok: false, error: refusal }).catch(() => {});
+      returnAfter(p);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drop, respond],
+    [drop, respond, returnAfter],
+  );
+
+  /* --------------------------------------------------- 1-Click Auth (Gold) */
+
+  /**
+   * Approve a 1-Click Auth: read again against the wallet as it is NOW, every message through the
+   * `personal_sign` reading, then signed behind ONE pass of the gate (one message per network) and
+   * sent as CACAOs; the SDK builds the session from them, bound like any other.
+   */
+  const wcApproveAuth = useCallback(
+    async (id: number) => {
+      const p = authOf(id);
+      if (!p) return;
+      const { env, account, walletId, t, flash, signMessages } = deps.current;
+      const kit = await wcClient();
+      const finish = () => drop((x) => x.kind === 'auth' && x.id === id);
+      const site = p.peer.host || p.peer.name;
+      const fail = async (msg: string) => {
+        finish();
+        await sdk(kit.rejectSessionAuthenticate({ id, reason: WC_ERR.userRejected }), 'rejectSessionAuthenticate').catch(() => {});
+        flash(msg, 'err');
+      };
+      if (p.verify === 'threat') return fail(t('wc.verify.threat'));
+      const lib = await authLib();
+      const review = lib.readAuthRequest({ payload: p.payload, expiry: p.expiry, siteUrl: p.peer.url, verifiedOrigin: p.verifiedOrigin, env, account });
+      if (review.problem || !review.payload || !account || !walletId) return fail(t(`wc.auth.problem.${review.problem ?? 'account'}`));
+      const messages = lib.authMessages(review, account);
+      const reviews = lib.authSignReviews(messages, account, env);
+      const refused = reviews.find((r) => r.refusal || !r.request);
+      if (!messages.length || refused) return fail(t(refused?.refusal ?? 'approve.evm.err.params'));
+      try {
+        const signatures = await signMessages(reviews, p.peer);
+        if (signatures === null) return; // the gate was not passed: the request keeps waiting
+        const auths = lib.authCacaos(review.payload, messages, signatures);
+        const { session } = await sdk(kit.approveSessionAuthenticate({ id, auths }), 'approveSessionAuthenticate');
+        finish();
+        if (session) {
+          await saveBindings({ ...bindingsRef.current, [session.topic]: { walletId, env, account } });
+          await refreshSessions().catch(() => {});
+        }
+        flash(t('wc.auth.done', { site }), 'ok');
+        returnAfter(p);
+      } catch (e) {
+        reportError(EVENT.walletConnectError, e, { where: 'authenticate' });
+        await fail(netFailure(e) ? t('wc.err.offline') : failureText(e, t, t('wc.connectFailed')));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drop, refreshSessions, saveBindings, returnAfter],
+  );
+
+  const wcRejectAuth = useCallback(
+    async (id: number) => {
+      const p = authOf(id);
+      drop((x) => x.kind === 'auth' && x.id === id);
+      const kit = await wcClient();
+      await sdk(kit.rejectSessionAuthenticate({ id, reason: WC_ERR.userRejected }), 'rejectSessionAuthenticate').catch(() => {});
+      if (p) returnAfter(p);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drop, returnAfter],
   );
 
   /** End a session (the site is told), and forget what it was bound to. */
@@ -438,7 +839,7 @@ export function useWalletConnect(d: WalletConnectDeps) {
     async (topic: string) => {
       const { t, flash } = deps.current;
       const kit = await wcClient();
-      await kit.disconnectSession({ topic, reason: WC_ERR.userDisconnected }).catch(() => {});
+      await sdk(kit.disconnectSession({ topic, reason: WC_ERR.userDisconnected }), 'disconnectSession').catch(() => {});
       drop((p) => p.kind === 'request' && p.topic === topic);
       const next = { ...bindingsRef.current };
       delete next[topic];
@@ -448,6 +849,68 @@ export function useWalletConnect(d: WalletConnectDeps) {
     },
     [drop, refreshSessions, saveBindings],
   );
+
+  /* ------------------------------------- following an account switch (Gold) */
+
+  /**
+   * The person switched to another wallet (same mode) while sites were connected with the one they
+   * left: those sessions are offered to follow (`wcMove`). They follow only on "Move": a session
+   * never signs for an account nobody approved for it, so until then they stay bound to the
+   * account they were approved for and refuse requests, as before.
+   */
+  const [move, setMove] = useState<WcMove | null>(null);
+  const lastActive = useRef<{ walletId: string | null; env: ChainNet; account: string | null } | null>(null);
+  const rawRef = useRef<WcSession[]>([]);
+  rawRef.current = rawSessions;
+  useEffect(() => {
+    const prev = lastActive.current;
+    const now = { walletId: d.walletId, env: d.env, account: d.account };
+    lastActive.current = d.active ? now : null;
+    if (!d.active) {
+      setMove(null);
+      return;
+    }
+    if (!prev || !now.account || !now.walletId || prev.env !== now.env) return;
+    if (prev.walletId === now.walletId && (prev.account ?? '').toLowerCase() === now.account.toLowerCase()) return;
+    const live = new Set(rawRef.current.map((x) => x.topic));
+    const topics = Object.entries(bindingsRef.current)
+      .filter(([topic, b]) => live.has(topic) && wcBindingCurrent(b, prev.walletId, prev.env, prev.account))
+      .map(([topic]) => topic);
+    setMove(topics.length ? { topics, account: now.account } : null);
+  }, [d.active, d.walletId, d.env, d.account]);
+
+  /** Move the offered sessions to the account active now: the site is told (`session_update`, `accountsChanged`). */
+  const wcMoveSessions = useCallback(async () => {
+    const m = move;
+    setMove(null);
+    const { env, account, walletId, t, flash } = deps.current;
+    if (!m || !account || !walletId || account.toLowerCase() !== m.account.toLowerCase()) return;
+    const kit = await wcClient();
+    const next = { ...bindingsRef.current };
+    let moved = 0;
+    let failure: unknown = null;
+    for (const topic of m.topics) {
+      const namespaces = wcMovedNamespaces(kit.getActiveSessions()[topic]?.namespaces, account, env);
+      if (!namespaces) continue;
+      try {
+        await sdk(kit.updateSession({ topic, namespaces }), 'updateSession');
+        const chainId = namespaces[WC_NAMESPACE].chains?.[0];
+        if (chainId) await sdk(kit.emitSessionEvent({ topic, event: { name: 'accountsChanged', data: [account] }, chainId }), 'emitSessionEvent').catch(() => {});
+        next[topic] = { walletId, env, account };
+        moved++;
+      } catch (e) {
+        failure = e;
+        reportError(EVENT.walletConnectError, e, { where: 'move' });
+      }
+    }
+    await saveBindings(next);
+    await refreshSessions().catch(() => {});
+    if (failure) flash(t(netFailure(failure) ? 'wc.err.offline' : 'wc.moveFailed'), 'err');
+    else if (moved) flash(t('wc.moved', { n: moved }), 'ok');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [move, refreshSessions, saveBindings]);
+
+  const wcKeepSessions = useCallback(() => setMove(null), []);
 
   const wcSessions: WcSessionView[] = useMemo(
     () =>
@@ -477,5 +940,15 @@ export function useWalletConnect(d: WalletConnectDeps) {
     wcApproveRequest,
     wcRejectRequest,
     wcDisconnect,
+    /** What a link announced, while the wallet waits for it (a loader), or why it did not come. */
+    wcWait: wait && !wait.quiet ? ({ kind: wait.kind, requestId: wait.requestId, failed: wait.failed, offline: wait.offline } as WcWait) : null,
+    /** The device or the relay is offline: answers cannot reach the site until it is back. */
+    wcOffline: !online || !relayUp,
+    wcMove: move,
+    wcApproveAuth,
+    wcRejectAuth,
+    wcDismissWait,
+    wcMoveSessions,
+    wcKeepSessions,
   };
 }

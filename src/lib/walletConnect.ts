@@ -265,3 +265,24 @@ export interface WcBinding {
 export function wcBindingCurrent(binding: WcBinding | undefined, walletId: string | null, env: ChainNet, account: string | null): boolean {
   return !!binding && !!account && binding.walletId === walletId && binding.env === env && binding.account.toLowerCase() === account.toLowerCase();
 }
+
+/* ------------------------------------------------- following an account switch */
+
+/** A session's namespaces, as the SDK keeps them (the parts a move rewrites). */
+export type WcSessionNamespaces = Record<string, { accounts: string[]; methods: string[]; events: string[]; chains?: string[] }>;
+
+/**
+ * A session's namespaces moved to `account`: its EVM chains that the wallet signs on in `env`,
+ * each now for `account`, methods and events as they were. Null when there is nothing to move to:
+ * no EVM namespace, none of its chains in the mode, or a namespace of another family, whose
+ * account this cannot speak for (that session stays bound to the wallet it was approved for).
+ */
+export function wcMovedNamespaces(namespaces: WcSessionNamespaces | undefined, account: string, env: ChainNet): WcSessionNamespaces | null {
+  const ns = namespaces?.[WC_NAMESPACE];
+  if (!namespaces || !ns || Object.keys(namespaces).some((k) => k !== WC_NAMESPACE)) return null;
+  const ours = new Set(wcChains(env));
+  const named = ns.chains ?? ns.accounts.map((a) => a.split(':').slice(0, 2).join(':'));
+  const chains = [...new Set(named)].filter((c) => ours.has(c));
+  if (!chains.length) return null;
+  return { [WC_NAMESPACE]: { ...ns, chains, accounts: chains.map((c) => `${c}:${account}`) } };
+}

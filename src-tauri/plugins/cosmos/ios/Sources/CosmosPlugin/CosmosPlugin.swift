@@ -181,6 +181,13 @@ class CosmosPlugin: Plugin {
         invoke.resolve()
     }
 
+    /// iOS lets no app send itself to the background, and returning to the browser that
+    /// opened it is not possible either. Refuses, so the frontend shows its note ("go back to
+    /// the site") instead (`returnToSite` in `src/lib/walletConnectNative.ts`).
+    @objc public func appBackground(_ invoke: Invoke) throws {
+        invoke.reject("Not available on iOS.", code: Failure.unsupported.rawValue)
+    }
+
     /// Keep the app-data directory out of iCloud.
     ///
     /// This is the one platform where the wallet's storage is backup-eligible by default.

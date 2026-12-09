@@ -4337,6 +4337,51 @@ export function useWalletStore() {
     [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
   );
 
+  /**
+   * Sign a site's `personal_sign` messages behind ONE pass of the gate: a 1-Click Auth signs the
+   * same sign-in once per network (`state/useWalletConnect.ts`, `lib/walletConnectAuth.ts`). Each
+   * was read by `reviewEvmRequest` like any other site's message; the same account check and
+   * session epoch as `signForSite`, and the key wiped after. Null when the gate was not passed.
+   */
+  const signMessagesForSite = useCallback(
+    async (reviews: EvmReview[], peer: WcPeer): Promise<string[] | null> => {
+      const evm = await import('@/lib/evmDapp');
+      const first = reviews[0];
+      const refused = reviews.find((r) => r.refusal || !r.request || r.request.kind !== 'personalSign' || !r.chain || !r.account);
+      if (!first?.chain || !first.account || refused) {
+        const r = refused ?? first;
+        throw new evm.EvmDappRefused(r?.refusal ?? 'approve.evm.err.params', r?.refusalMessage || 'Refused.', r?.refusalCode ?? EVM_ERR.invalidParams);
+      }
+      const account = first.account;
+      const network = first.chain.network;
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.confirmSignTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) }, true);
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner(network);
+        try {
+          if (owner.toLowerCase() !== account.toLowerCase() || reviews.some((r) => r.account?.toLowerCase() !== account.toLowerCase())) {
+            throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+          }
+          guardSession(epoch);
+          return reviews.map((r) => {
+            const message = r.request?.kind === 'personalSign' ? r.request.message : null;
+            if (!message) throw new evm.EvmDappRefused('approve.evm.err.params', 'Refused.', EVM_ERR.invalidParams);
+            return evm.signEvmDigest(evm.personalSignDigest(message), secret);
+          });
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, flash, t],
+  );
+
   const walletConnect = useWalletConnect({
     enabled: wcEnabled(),
     active: !!session,
@@ -4346,6 +4391,7 @@ export function useWalletStore() {
     t,
     flash,
     sign: signForSite,
+    signMessages: signMessagesForSite,
   });
   const quoteChainSwap = useCallback(
     async (chain: OtherChain, amount: string, from: ChainToken, to: ChainToken, slippageBps: number = CHAIN_SWAP_SLIPPAGE_BPS): Promise<SwapQuote | null> => {

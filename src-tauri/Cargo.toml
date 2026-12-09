@@ -27,6 +27,13 @@ tauri-plugin-os = "2"
 # The wallet's own plugin: the hardware-bound secure store behind `src/lib/deviceAuth.ts`
 # and the mobile share sheet. See src-tauri/plugins/cosmos/README.md.
 tauri-plugin-cosmos = { path = "plugins/cosmos" }
+# Phones only (registered under `#[cfg(mobile)]` in src/lib.rs): the WalletConnect link a site
+# on the same phone opens the app with. Its build script writes the intent filters and the
+# iOS URL types and `applinks:` entitlement from `plugins.deep-link` in tauri.conf.json.
+tauri-plugin-deep-link = "2"
+# `generate_context!` embeds the `plugins` section of tauri.conf.json as JSON values, and the
+# code it expands to names this crate.
+serde_json = "1"
 
 [features]
 # Enabled by `tauri dev`; keeps the devtools out of a release bundle.

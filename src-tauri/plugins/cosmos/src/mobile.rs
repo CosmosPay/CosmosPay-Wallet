@@ -58,6 +58,10 @@ impl<R: Runtime> Cosmos<R> {
         self.0.run_mobile_plugin("appExit", ()).map_err(Into::into)
     }
 
+    pub async fn app_background(&self) -> Result<()> {
+        self.0.run_mobile_plugin("appBackground", ()).map_err(Into::into)
+    }
+
     /// The path is resolved HERE, not taken from the frontend — see `ExcludeBackupRequest`.
     ///
     /// The directory rather than the file inside it: `tauri-plugin-store` rewrites

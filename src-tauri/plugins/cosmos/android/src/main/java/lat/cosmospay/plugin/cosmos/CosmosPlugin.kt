@@ -235,6 +235,20 @@ class CosmosPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
+     * Back to whatever was in front before the wallet: the browser or app of a site that
+     * opened it with a WalletConnect link, once its request is answered and the site named
+     * no app of its own to open (`src/lib/walletConnectNative.ts`).
+     *
+     * `moveTaskToBack` rather than `finish()`: the wallet keeps its session and its relay
+     * socket, so the site's next request (a signature after a connect) comes straight in.
+     */
+    @Command
+    fun appBackground(invoke: Invoke) {
+        activity.runOnUiThread { activity.moveTaskToBack(true) }
+        invoke.resolve()
+    }
+
+    /**
      * Android needs no code for this, and the method exists anyway.
      *
      * Backup here is a MANIFEST decision, not a runtime one: `scripts/native-permissions.ts`

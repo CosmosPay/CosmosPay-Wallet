@@ -782,6 +782,46 @@ answers its requests in a sheet over any screen (`src/features/walletconnect/`).
   WalletConnect sessions are their own grant: Settings lists and disconnects them apart from the
   extension's lists.
 
+**A site on the same phone opens the wallet by link** (WalletConnect Gold, 2026-12-08). The rules are
+`src/lib/walletConnectLinks.ts`, the platform side `src/lib/walletConnectNative.ts`, the bounded SDK
+calls `src/lib/walletConnectNet.ts`, the 1-Click Auth `src/lib/walletConnectAuth.ts`. Six rules:
+
+- **Two addresses, one page.** The phone apps register `cosmospaywallet://` and claim
+  `https://cosmospay.lat/wallet/wc` (`WC_LINK_*`, `plugins.deep-link` in `src-tauri/tauri.conf.json`,
+  App Link verified by `assetlinks.json`, universal link by the AASA's `applinks`, both from
+  `npm run passkey:well-known`). Without the app that address is the web wallet's own page
+  (`src/pages/wc.astro`). The explorer listing names `cosmospaywallet://` (mobile link),
+  `https://cosmospay.lat/wallet` (universal link: AppKit appends `/wc?uri=`) and
+  `https://cosmospay.lat/wallet/wc` (Link Mode). A link is untrusted input: `parseWcLink` reads only
+  the wallet's own addresses, a `uri` that is itself a `wc:` URI, a hex topic and a base64url
+  envelope; anything else is nothing. Only the phone apps announce `redirect` (`wcMetadataFor`).
+- **A link is held until the wallet is unlocked, and a loader stands in for what it announced**
+  (`wcWait`) until it arrives; past `WC_LINK_WAIT_MS` the sheet says it did not, and why. Every SDK
+  call is bounded (`WC_SDK_TIMEOUT_MS`), and a failure while the device or the relay is offline says
+  "no connection" (`wcNetFailure`, read from state, never from the SDK's text). Nothing spins forever.
+- **Back to the site only after a link.** An item that came in by a link (never one from a QR: that
+  site is on another device) goes back once answered (`wcReturnAction`): the site's own app by its
+  `redirect.native` when `safeReturnUrl` allows it (a custom scheme; never http(s), intent, file,
+  script or our own), else the wallet steps back on Android (`app_background`), else a note (iOS,
+  the web wallet). The phone apps may open a custom scheme (`capabilities/mobile.json`); the desktop
+  app still opens https only.
+- **1-Click Auth is one sheet, one gate, one reading.** `session_authenticate` and a proposal that
+  carries `requests.authentication` are read by `readAuthRequest`: the SIWE `domain` must be the
+  site asking (the Verify origin, else its metadata), not expired, on the wallet's networks, every
+  message readable as `personal_sign` text. It is read again on approval, each message goes through
+  `reviewEvmRequest`, and `signMessages` (the store) signs them all behind ONE pass of the gate.
+  Listening for `session_authenticate` is what makes the SDK drop such a site's fallback proposal.
+- **Link Mode** answers by link only on the phone apps: they give the SDK the one `Linking.openURL`
+  it calls (https only), and an incoming `wc_ev` envelope is dispatched to the SDK as the relay would.
+- **A session follows an account switch only when the person says so** (`wcMove`): after a switch in
+  the same mode the sheet offers to move the sites bound to the previous account; "Move" updates the
+  session (`wcMovedNamespaces`, EVM-only sessions) and emits `accountsChanged`, "Keep" leaves them
+  bound and refusing, as before.
+
+`npm run test:e2e:walletconnect` also runs a `session_authenticate` round trip, a proposal carrying a
+sign-in (CACAOs checked by the SDK's own `validateSignedCacao`) and the web `wc` page pairing from its
+address. What only a phone can show (the OS opening the app, the way back, Link Mode) needs a device.
+
 ## Unlocking with the phone, and answering the gate
 
 `src/lib/deviceAuth.ts` seals the session's **vault key** under a random 32-byte key and
@@ -1062,8 +1102,10 @@ compiled on this machine: treat a change to it as untested until it has run on a
 `https://cosmospay.lat/.well-known/assetlinks.json` (package + every signing certificate's
 SHA-256, including Play App Signing's) and `/.well-known/apple-app-site-association`
 (`<TEAM>.lat.cosmospay.wallet` under `webcredentials`) — `npm run passkey:well-known` writes both
-from the same identifiers the app builds with — plus the `webcredentials:cosmospay.lat`
-entitlement, which `scripts/native-permissions.ts` re-applies after every `tauri ios init`.
+from the same identifiers the app builds with, and with them the WalletConnect link's App Link
+(`handle_all_urls`) and universal link (`applinks`, `/wallet/wc` only) — plus the
+`webcredentials:cosmospay.lat` and `applinks:cosmospay.lat` entitlements, which
+`scripts/native-permissions.ts` re-applies after every `tauri ios init`.
 
 **The design is one sentence: the app password becomes 32 random bytes the passkey holds.** The
 vault is untouched — one app password, one `VaultKey`, `convergeSeals`, the attempt ladder,

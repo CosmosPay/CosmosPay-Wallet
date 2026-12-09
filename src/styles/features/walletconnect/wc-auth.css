@@ -1,0 +1,47 @@
+/* src/features/walletconnect/WcAuth.tsx — a 1-Click Auth in rows between lines: the site it signs
+   the person in to, the resource, the one-time code, what the site says, what it may ask for, and
+   the message whole, as it is signed. The same shapes as WcReview.tsx's rows. */
+.wc-auth {
+  gap: 12px;
+}
+.wc-auth-card {
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.wc-auth-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wc-auth-label {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.wc-auth-statement,
+.wc-auth-methods {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.wc-auth-methods {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+/* The message whole: what is signed is never cut. */
+.wc-auth-raw {
+  max-height: 220px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
