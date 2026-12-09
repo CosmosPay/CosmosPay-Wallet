@@ -12,6 +12,7 @@ so a partial grant would present a broken enrolment rather than an absent one.
 - `allow-auth-delete`
 - `allow-share-text`
 - `allow-app-exit`
+- `allow-app-background`
 - `allow-exclude-from-backup`
 - `allow-passkey-status`
 - `allow-passkey-create`
@@ -25,6 +26,32 @@ so a partial grant would present a broken enrolment rather than an absent one.
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`cosmos:allow-app-background`
+
+</td>
+<td>
+
+Enables the app_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`cosmos:deny-app-background`
+
+</td>
+<td>
+
+Denies the app_background command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

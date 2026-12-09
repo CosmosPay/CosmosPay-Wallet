@@ -48,7 +48,8 @@ export const WC_EVENTS = ['chainChanged', 'accountsChanged'] as const;
 
 /**
  * What the wallet tells a site about itself. The icon is the deployed web wallet's, the only
- * address every build can point a site at.
+ * address every build can point a site at. The phone apps add how to open them again
+ * (`WC_REDIRECT`, through `wcMetadataFor` in `src/lib/walletConnectLinks.ts`).
  */
 export const WC_METADATA = {
   name: 'Cosmos Pay Wallet',
@@ -77,3 +78,88 @@ export const WC_QUEUE_MAX = 20;
  * sessions themselves (IndexedDB, its own prefix).
  */
 export const WC_BINDINGS_KEY = 'cosmos.wc.bindings';
+
+/* ---------------------------------------------- links, 1-Click Auth, Link Mode ---------- */
+/*
+ * How a site on the same phone reaches the wallet without a QR (`src/lib/walletConnectLinks.ts`,
+ * `src/lib/walletConnectNative.ts`): AppKit opens the wallet's deep link or universal link with
+ * the pairing URI (`<link>wc?uri=wc:…`), or with `requestId` to bring the wallet to the front for
+ * a request it sent; with Link Mode the request itself rides in the link (`wc_ev`), no relay.
+ */
+
+/**
+ * The custom scheme the Android and iOS apps register (`plugins.deep-link` in
+ * `src-tauri/tauri.conf.json`). Unique to Cosmos: the bundle id, without its dots. Registered in
+ * the WalletConnect explorer listing as the wallet's "mobile link" (`cosmospaywallet://`).
+ */
+export const WC_LINK_SCHEME = 'cosmospaywallet';
+
+/** The host and path of the universal link (App Link on Android): the web wallet's `wc` page. */
+export const WC_LINK_HOST = 'cosmospay.lat';
+export const WC_LINK_PATH = '/wallet/wc';
+
+/**
+ * What the wallet tells a site about how to open it again (WalletConnect's metadata `redirect`).
+ * Only the phone apps announce it (`wcMetadataFor`): they are the builds that register the
+ * scheme and claim the universal link, and the only ones with Link Mode's transport.
+ */
+export const WC_REDIRECT = {
+  native: `${WC_LINK_SCHEME}://`,
+  universal: `https://${WC_LINK_HOST}${WC_LINK_PATH}`,
+  linkMode: true,
+} as const;
+
+/** A Link Mode envelope (`wc_ev`) is a request base64url-encoded; far longer is not one. */
+export const WC_ENVELOPE_MAX_CHARS = 32_768;
+
+/**
+ * How long a link waits for what it announced (a proposal, a 1-Click Auth request, a request)
+ * before the wallet says it did not arrive. WalletConnect's targets are 5 s on a normal network
+ * and 15 s on 3G; past this the person is told instead of watching a spinner.
+ */
+export const WC_LINK_WAIT_MS = 25_000;
+
+/**
+ * The longest any one call to the SDK may take (pair, approve, reject, respond, update). The
+ * SDK has its own timeouts, but some of its waits (a subscription on a socket that is silently
+ * gone) have none the person would sit through: past this it is an error, never a hang.
+ */
+export const WC_SDK_TIMEOUT_MS = 15_000;
+
+/**
+ * How long the relay's socket may be down before the sheets say the wallet is offline: it drops
+ * and comes back on its own (a missed ping, the app back from the background).
+ */
+export const WC_RELAY_DOWN_NOTICE_MS = 2_000;
+
+/** The 1-Click Auth (CAIP-122 / SIWE) message types the wallet signs: EIP-191 only. */
+export const WC_AUTH_TYPES: readonly string[] = ['caip122', 'eip4361'];
+
+/**
+ * Schemes the wallet never hands to the OS as "the site's app" after answering it, whatever the
+ * site's metadata says (`safeReturnUrl`): the web (a page, not an app, and a new tab of it is not
+ * the one the person came from), local files and content, Android's intent and app links, script
+ * and data URLs, and the two that would only open this wallet again.
+ */
+export const WC_RETURN_REFUSED_SCHEMES: readonly string[] = [
+  'http',
+  'https',
+  'file',
+  'content',
+  'intent',
+  'android-app',
+  'javascript',
+  'vbscript',
+  'data',
+  'blob',
+  'about',
+  'chrome',
+  'ftp',
+  'ws',
+  'wss',
+  'mailto',
+  'tel',
+  'sms',
+  'wc',
+  WC_LINK_SCHEME,
+];

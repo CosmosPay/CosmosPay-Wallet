@@ -1,0 +1,17 @@
+---
+/**
+ * `/wallet/wc` — WalletConnect's universal link (`WC_REDIRECT.universal`), where a site on the
+ * same phone sends the person to connect or to answer a request: `?uri=wc:…`, a Link Mode
+ * envelope (`?wc_ev=…&topic=…`) or a bare "come back" (`?requestId=…`).
+ *
+ * With the app installed the OS opens the app instead and this page is never loaded (the App
+ * Link and the universal link, `plugins.deep-link` in src-tauri/tauri.conf.json and
+ * scripts/passkey-well-known.ts). Without it, this is the web wallet itself, the same document
+ * as the root: the link in its address is read once (`onWcLink`, src/lib/walletConnectNative.ts),
+ * held until the wallet is unlocked, and taken off the address bar. The extension never opens
+ * it: build-extension.ts leaves it out.
+ */
+import WalletDocument from '@/app/WalletDocument.astro';
+---
+
+<WalletDocument />

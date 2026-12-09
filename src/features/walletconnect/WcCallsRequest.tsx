@@ -20,7 +20,20 @@ type Pending = Extract<WcPending, { kind: 'calls' }>;
  * said plainly: the calls go one by one, so one that fails leaves the ones before it sent. Rendered
  * in `src/features/walletconnect/WcHost.tsx`'s sheet, under its head.
  */
-export function WcCallsRequest({ store, pending, head, onReject }: { store: WalletStore; pending: Pending; head: ReactNode; onReject: () => void }) {
+export function WcCallsRequest({
+  store,
+  pending,
+  head,
+  notice,
+  onReject,
+}: {
+  store: WalletStore;
+  pending: Pending;
+  head: ReactNode;
+  /** What the host says before the answer (the device or the relay offline). */
+  notice?: ReactNode;
+  onReject: () => void;
+}) {
   const t = store.t;
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,6 +77,7 @@ export function WcCallsRequest({ store, pending, head, onReject }: { store: Wall
         </CheckRow>
       )}
       <p className="wc-note">{t('wc.calls.note')}</p>
+      {notice}
       <div className="wc-actions">
         <GhostButton onClick={onReject} className="f1">
           {t('approve.reject')}

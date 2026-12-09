@@ -11,6 +11,9 @@
  * Same rules as the hook: a request is checked against the session, the binding and the wallet as
  * it is when it arrives, and again when it is approved; the acknowledgement is enforced here, not
  * only by the disabled button; a refusal answers the site with its code and says why to the person.
+ * And the same way back: a request that came by a link (`src/lib/walletConnectLinks.ts`) ends the
+ * link's wait when it arrives and hands the person back to the site once answered, whether it was
+ * answered on its sheet (`returnAfter`) or without one (`answered`).
  */
 import type { ChainNet } from '@/constants/chains';
 import { EVM_ERR } from '@/constants/evmDapp';
@@ -38,6 +41,12 @@ export interface WcRpcContext {
   /** Take request `id` off the queue. */
   finish: (id: number) => void;
   respond: (topic: string, id: number, answer: Answer) => Promise<void>;
+  /** Request `id` was answered with no sheet: a link that announced it ends, and the person goes back to the site. */
+  answered: (id: number, peer: WcPeer) => void;
+  /** A request answered on its sheet: back to the site when it came by a link. */
+  returnAfter: (p: { kind: string; id: number; peer: WcPeer }) => void;
+  /** Whether a failure was for want of a network (the relay down, the device offline, a timeout). */
+  netFailure: (e: unknown) => boolean;
 }
 
 /** A refusal's text for the person: its i18n key when it carries one, else its message. */
@@ -85,7 +94,10 @@ export async function onSolanaRequest(
   const route = wcSolanaRoute(session, chainId, request.method, env, solanaAccount);
   if (!route.ok) return refuse(route.error, route.key);
   if (!ctx.bindingCurrent(ev.topic) || !solanaAccount) return refuse(WC_ERR.unsupportedAccounts, 'wc.err.account');
-  if (!route.sign) return ctx.respond(ev.topic, ev.id, { ok: true, value: wcSolanaAccounts(solanaAccount) });
+  if (!route.sign) {
+    await ctx.respond(ev.topic, ev.id, { ok: true, value: wcSolanaAccounts(solanaAccount) });
+    return ctx.answered(ev.id, peer);
+  }
   const review = await readSolana(route.method, request.params, solanaAccount, env);
   const added = ctx.enqueue({
     kind: 'solana',
@@ -127,9 +139,10 @@ export async function approveSolana(ctx: WcRpcContext, p: PendingSolana, ack: bo
     ctx.finish(p.id);
     await ctx.respond(p.topic, p.id, { ok: true, value });
     flash(t(p.method === 'solana_signAndSendTransaction' ? 'wc.sent' : 'wc.signed'), 'ok');
+    ctx.returnAfter(p);
   } catch (e) {
     const failure = solanaFailure(e);
-    await fail(failure, wcFailureText(e, t, failure.message));
+    await fail(failure, ctx.netFailure(e) ? t('wc.err.offline') : wcFailureText(e, t, failure.message));
   }
 }
 
@@ -172,7 +185,10 @@ export async function onCallsRequest(
   const { request } = ev.params;
   const lib = await import('@/lib/walletConnectCalls');
   const site = siteOf(peer);
-  const answer = (a: Answer) => ctx.respond(ev.topic, ev.id, a);
+  const answer = async (a: Answer) => {
+    await ctx.respond(ev.topic, ev.id, a);
+    ctx.answered(ev.id, peer);
+  };
   const errorOf = (e: unknown): WcError =>
     e instanceof lib.CallsRefused ? { code: e.code, message: e.message } : { code: EVM_ERR.internal, message: e instanceof Error ? e.message : String(e) };
   if (!account) return refuse(WC_ERR.unsupportedAccounts, 'wc.err.account');
@@ -256,9 +272,10 @@ export async function approveCalls(ctx: WcRpcContext, p: PendingCalls, ack: bool
     await ctx.respond(p.topic, p.id, { ok: true, value: { id } });
     if (sent.error) flash(t('wc.calls.partial', { sent: sent.hashes.length, total: review.calls.length }), 'err');
     else flash(t('wc.sent'), 'ok');
+    ctx.returnAfter(p);
   } catch (e) {
     // The first call failed: nothing was sent.
     const failure = evmFailure(e);
-    await fail(failure, wcFailureText(e, t, failure.message));
+    await fail(failure, ctx.netFailure(e) ? t('wc.err.offline') : wcFailureText(e, t, failure.message));
   }
 }

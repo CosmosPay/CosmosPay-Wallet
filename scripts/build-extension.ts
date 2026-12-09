@@ -94,6 +94,9 @@ await cp(DIST, OUT, { recursive: true });
 // The per-language entry pages (`/wallet/en/` …, src/pages/[lang]/index.astro) are web links:
 // nothing in the extension opens them, and their inline island scripts are never externalised.
 for (const code of LANG_CODES) await rm(join(OUT, code), { recursive: true, force: true });
+// WalletConnect's universal link page (src/pages/wc.astro) is the web wallet's: an extension
+// is never opened by a link.
+await rm(join(OUT, 'wc'), { recursive: true, force: true });
 
 // What installs the WEB wallet on a phone (src/lib/installable.ts): the extension has its own
 // service worker and is installed from the store, so the manifest and the page's worker go.

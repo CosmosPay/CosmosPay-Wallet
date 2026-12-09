@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "mobile",
+  "description": "What only the Android and iOS apps may ask for: the link a site opened the app with (`tauri-plugin-deep-link`, src/lib/walletConnectNative.ts), and opening the site's own app again after answering it (its custom scheme, checked by safeReturnUrl in src/lib/walletConnectLinks.ts). The desktop app registers no link and opens https only (default.json): a custom scheme handed to a desktop OS can start a program.",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": [
+    "deep-link:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "*:*" }],
+      "deny": [
+        { "url": "[fF][iI][lL][eE]:*" },
+        { "url": "[cC][oO][nN][tT][eE][nN][tT]:*" },
+        { "url": "[iI][nN][tT][eE][nN][tT]:*" },
+        { "url": "[aA][nN][dD][rR][oO][iI][dD]-[aA][pP][pP]:*" },
+        { "url": "[jJ][aA][vV][aA][sS][cC][rR][iI][pP][tT]:*" },
+        { "url": "[dD][aA][tT][aA]:*" },
+        { "url": "[bB][lL][oO][bB]:*" },
+        { "url": "[hH][tT][tT][pP]:*" }
+      ]
+    }
+  ]
+}

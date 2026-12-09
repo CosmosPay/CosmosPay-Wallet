@@ -26,7 +26,20 @@ const short = (a: string) => shortAddr(a, 8, 6);
  * the scrolling rows, as on the EVM sheet (`src/features/walletconnect/WcHost.tsx`, whose sheet
  * and head this is rendered in).
  */
-export function WcSolanaRequest({ store, pending, head, onReject }: { store: WalletStore; pending: Pending; head: ReactNode; onReject: () => void }) {
+export function WcSolanaRequest({
+  store,
+  pending,
+  head,
+  notice,
+  onReject,
+}: {
+  store: WalletStore;
+  pending: Pending;
+  head: ReactNode;
+  /** What the host says before the answer (the device or the relay offline). */
+  notice?: ReactNode;
+  onReject: () => void;
+}) {
   const t = store.t;
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,6 +84,7 @@ export function WcSolanaRequest({ store, pending, head, onReject }: { store: Wal
         </CheckRow>
       )}
       <p className="wc-note">{t(send ? 'wc.sol.noteSend' : 'approve.noteSign')}</p>
+      {notice}
       <div className="wc-actions">
         <GhostButton onClick={onReject} className="f1">
           {t('approve.reject')}

@@ -10,7 +10,7 @@ import { base58, base64 } from '@scure/base';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { SVM_GENESIS_HASH } from '@/constants/networks';
 import { WC_SOLANA_CHAINS, WC_SOLANA_FEE_CAP_LAMPORTS, WC_SOLANA_GENESIS, WC_SOLANA_MAX_TXS, WC_SOLANA_METHODS } from '@/constants/walletConnectSolana';
-import { wcProposalProblem, type WcSessionScope } from '@/lib/walletConnect';
+import { wcChains, wcMoveProblem, wcMovedNamespaces, wcProposalProblem, type WcSessionScope } from '@/lib/walletConnect';
 import { isWcSolanaChain, wcSolanaAccounts, wcSolanaNamespace, wcSolanaNet, wcSolanaRoute, wcSolanaSupported } from '@/lib/walletConnectSolana';
 import { reviewSolanaRequest, solanaRequestTables, solanaReviewNotes, type SolanaReview } from '@/lib/solanaReview';
 import { signSolanaDappRequest } from '@/lib/solanaDappSign';
@@ -376,4 +376,36 @@ test('a key that does not spell the reviewed account signs nothing', async () =>
   await assert.rejects(signSolanaDappRequest({ review: r, secret: SECRET, owner: OTHER }), (e: { key?: string }) => e.key === 'approve.evm.err.key');
   const refused = review('solana_signTransaction', { transaction: b64(solTransferTx(OTHER, ME, 1n, BLOCKHASH)) });
   await assert.rejects(signSolanaDappRequest({ review: refused, secret: SECRET, owner: ME }), (e: { key?: string }) => e.key === 'wc.sol.err.notSigner');
+});
+
+test('a session holding the Solana account follows an account switch with both accounts, or not at all', () => {
+  const OLD = '0x1111111111111111111111111111111111111111';
+  const NEW = '0x2222222222222222222222222222222222222222';
+  const OLD_SOL = base58.encode(new Uint8Array(32).fill(1));
+  const NEW_SOL = base58.encode(new Uint8Array(32).fill(2));
+  const EVM = wcChains('mainnet')[0];
+  const [SOL, SOL_LEGACY] = WC_SOLANA_CHAINS.mainnet;
+  const ns = {
+    eip155: { chains: [EVM], accounts: [`${EVM}:${OLD}`], methods: ['personal_sign'], events: ['accountsChanged'] },
+    solana: { chains: [SOL, SOL_LEGACY], accounts: [`${SOL}:${OLD_SOL}`, `${SOL_LEGACY}:${OLD_SOL}`], methods: [...WC_SOLANA_METHODS], events: ['accountsChanged'] },
+  };
+  assert.deepEqual(wcMovedNamespaces(ns, NEW, 'mainnet', NEW_SOL), {
+    eip155: { ...ns.eip155, accounts: [`${EVM}:${NEW}`] },
+    solana: { ...ns.solana, accounts: [`${SOL}:${NEW_SOL}`, `${SOL_LEGACY}:${NEW_SOL}`] },
+  });
+  assert.equal(wcMoveProblem(ns, NEW, 'mainnet', NEW_SOL), null);
+  // Without `chains`, the Solana chains are read from its accounts.
+  assert.deepEqual(wcMovedNamespaces({ ...ns, solana: { ...ns.solana, chains: undefined } }, NEW, 'mainnet', NEW_SOL)?.solana.chains, [SOL, SOL_LEGACY]);
+  // No Solana address for the wallet switched to: neither account moves, and Solana is the reason.
+  assert.equal(wcMovedNamespaces(ns, NEW, 'mainnet', null), null);
+  assert.equal(wcMoveProblem(ns, NEW, 'mainnet', null), 'solana');
+  // Solana chains that are not the mode's: the same.
+  const devnet = { ...ns.solana, chains: [...WC_SOLANA_CHAINS.testnet], accounts: WC_SOLANA_CHAINS.testnet.map((c) => `${c}:${OLD_SOL}`) };
+  assert.equal(wcMoveProblem({ ...ns, solana: devnet }, NEW, 'mainnet', NEW_SOL), 'solana');
+  // A family the wallet does not move, or no EVM namespace: refused for that.
+  const other = { chains: ['cosmos:cosmoshub-4'], accounts: ['cosmos:cosmoshub-4:cosmos1abc'], methods: [], events: [] };
+  assert.equal(wcMoveProblem({ ...ns, cosmos: other }, NEW, 'mainnet', NEW_SOL), 'other');
+  assert.equal(wcMoveProblem({ solana: ns.solana }, NEW, 'mainnet', NEW_SOL), 'other');
+  // An EVM-only session needs no Solana address.
+  assert.equal(wcMoveProblem({ eip155: ns.eip155 }, NEW, 'mainnet', null), null);
 });
