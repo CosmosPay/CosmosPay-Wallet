@@ -782,6 +782,31 @@ answers its requests in a sheet over any screen (`src/features/walletconnect/`).
   WalletConnect sessions are their own grant: Settings lists and disconnects them apart from the
   extension's lists.
 
+**A session may also hold the Solana account, and batched EVM calls** (WalletConnect Network's
+wallet QA, 2026-12-08). Both live outside the EVM path, in their own modules, under the same rules
+(the binding, the Verify verdict, a second reading on approval, the gate, the key wiped):
+
+- **Solana** is the `solana` namespace (`src/constants/walletConnectSolana.ts`,
+  `src/lib/walletConnectSolana.ts`): mainnet in Mainnet, devnet in Testnet, the wallet's own
+  Solana address, `solana_signMessage`, `signTransaction`, `signAllTransactions`,
+  `signAndSendTransaction`, `getAccounts` and `requestAccounts`. Every transaction is decoded
+  before the key is touched (`src/lib/solanaReview.ts`, lookup tables read from the mode's node):
+  refused when it does not need this account, hands it to a program (System `Assign`/`Allocate`),
+  never expires (a durable nonce), costs more than `WC_SOLANA_FEE_CAP_LAMPORTS` when this account
+  pays, or does not parse to its last byte; acknowledged for a program the wallet cannot read, an
+  allowance, an authority, a burn, a close into another account, an unlisted token. A message that
+  parses as a transaction is never signed as a message. `src/lib/solanaDappSign.ts` signs only this
+  account's slot, refuses in test mode a blockhash Solana mainnet accepts, and broadcasts only
+  after the node answers the mode's genesis hash, with preflight always on.
+- **EIP-5792** (`wallet_getCapabilities`, `wallet_sendCalls`, `wallet_getCallsStatus`;
+  `src/lib/walletConnectCalls.ts`): the account is an EOA, so `atomic` is reported `unsupported`,
+  a batch with `atomicRequired: true` is refused with 5760, and any other is ONE sheet listing every
+  call, each read by `reviewEvmRequest` as the `eth_sendTransaction` it will be, then sent one
+  transaction per call with consecutive nonces (`sendDappBatch`). Its id (random, per site, kept a
+  day under `cosmos.wc.calls`) answers the status with every receipt. No EIP-7702 delegation: it
+  would hand the account to a contract's code, and that is the person's decision to make, not a
+  default.
+
 ## Unlocking with the phone, and answering the gate
 
 `src/lib/deviceAuth.ts` seals the session's **vault key** under a random 32-byte key and

@@ -2,8 +2,11 @@
  * WalletConnect end to end over the PUBLIC relay, with Cosmos's project id: a minimal site (the
  * Sign client, in Node) pairs with the wallet running in Chromium (a dev server and the debug
  * session), and asks for a personal_sign (recovered to the session's account), a typed-data
- * signature behind the acknowledgement, and one the person rejects. Nothing is sent to any
- * network but the relay. Needs a dev server: `npm run dev`, then
+ * signature behind the acknowledgement, and one the person rejects; on the Solana account (devnet,
+ * the debug session's mode), a signed message and signed legacy and v0 transactions, verified
+ * against the session's address; and EIP-5792's capabilities, its atomic refusal and a batch the
+ * person rejects. Nothing is broadcast: the wallet only asks Solana mainnet whether a blockhash is
+ * valid there (test mode never signs one that is). Needs a dev server: `npm run dev`, then
  *
  *   E2E_URL=http://localhost:4321/ npm run test:e2e:walletconnect [-- <screenshot dir>]
  */
@@ -11,7 +14,11 @@ import { SignClient } from '@walletconnect/sign-client';
 import { chromium } from 'playwright';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { base58, base64 } from '@scure/base';
 import { WC_DEFAULT_PROJECT_ID } from '@/constants/walletConnect';
+import { WC_SOLANA_CHAINS } from '@/constants/walletConnectSolana';
+import { parseSolanaTx, solTransferTx } from '@/lib/solanaTx';
 
 const walletUrl = process.env.E2E_URL || 'http://localhost:4321/';
 const shots = process.argv[2];
@@ -42,8 +49,13 @@ const { uri, approval } = await site.connect({
   optionalNamespaces: {
     eip155: {
       chains: ['eip155:421614', 'eip155:11155111'],
-      methods: ['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction'],
+      methods: ['personal_sign', 'eth_signTypedData_v4', 'eth_sendTransaction', 'wallet_getCapabilities', 'wallet_sendCalls', 'wallet_getCallsStatus'],
       events: ['chainChanged', 'accountsChanged'],
+    },
+    solana: {
+      chains: [WC_SOLANA_CHAINS.testnet[0], WC_SOLANA_CHAINS.mainnet[0]],
+      methods: ['solana_signMessage', 'solana_signTransaction', 'solana_signAllTransactions', 'solana_signAndSendTransaction', 'solana_getAccounts', 'solana_requestAccounts'],
+      events: [],
     },
   },
 });
@@ -130,6 +142,61 @@ await sheet.waitFor({ timeout: 45_000 });
 await sheet.getByRole('button', { name: /Reject/ }).click();
 const rej = await rejPromise;
 ok(rej !== 'resolved', `a rejection reaches the site (${rej})`);
+
+// ---- Solana (devnet in the debug session's test mode) ----
+const DEVNET = WC_SOLANA_CHAINS.testnet[0];
+const solAccount = session.namespaces.solana?.accounts?.[0] ?? '';
+const solAddress = solAccount.split(':')[2] ?? '';
+ok(solAccount.startsWith(`${DEVNET}:`) && solAddress.length >= 32, `session holds the Solana account ${solAccount}`);
+ok(!(session.namespaces.solana?.chains ?? []).includes(WC_SOLANA_CHAINS.mainnet[0]), 'test mode offers Solana devnet only, never mainnet');
+const solRequest = (method, params) => site.request({ topic: session.topic, chainId: DEVNET, request: { method, params } });
+
+const accounts = await solRequest('solana_getAccounts', {});
+ok(accounts?.[0]?.pubkey === solAddress, 'solana_getAccounts answers the session account without a sheet');
+
+const solText = enc.encode('Cosmos Wallet Solana test ' + Date.now());
+const solSigPromise = solRequest('solana_signMessage', { message: base58.encode(solText), pubkey: solAddress });
+await approveRequest('real-5-sol-message', false);
+const solSig = await solSigPromise;
+ok(ed25519.verify(base58.decode(solSig.signature), solText, base58.decode(solAddress)), 'solana_signMessage verifies against the session account');
+
+// A blockhash no network knows: the wallet signs it, nothing could ever land it.
+const blockhash = base58.encode(new Uint8Array(32).fill(3));
+const legacy = solTransferTx(solAddress, solAddress, 1n, blockhash);
+const v0 = Uint8Array.from([1, ...new Array(64).fill(0), 0x80, ...parseSolanaTx(legacy).message, 0]);
+const signedOk = (b64, of) => {
+  const tx = parseSolanaTx(base64.decode(b64));
+  return ed25519.verify(tx.signatures[0], tx.message, base58.decode(solAddress)) && Buffer.compare(Buffer.from(tx.message), Buffer.from(parseSolanaTx(of).message)) === 0;
+};
+const solTxPromise = solRequest('solana_signTransaction', { transaction: base64.encode(legacy), pubkey: solAddress });
+await approveRequest('real-6-sol-transaction', false);
+const solTx = await solTxPromise;
+ok(signedOk(solTx.transaction, legacy) && solTx.signature === base58.encode(parseSolanaTx(base64.decode(solTx.transaction)).signatures[0]), 'solana_signTransaction (legacy) answers the signature and the signed transaction');
+
+const solAllPromise = solRequest('solana_signAllTransactions', { transactions: [base64.encode(v0), base64.encode(legacy)] });
+await approveRequest('real-7-sol-all', false);
+const solAll = await solAllPromise;
+ok(solAll.transactions?.length === 2 && signedOk(solAll.transactions[0], v0) && signedOk(solAll.transactions[1], legacy), 'solana_signAllTransactions signs v0 and legacy, in order');
+
+// ---- EIP-5792 ----
+const caps = await site.request({ topic: session.topic, chainId: 'eip155:421614', request: { method: 'wallet_getCapabilities', params: [address] } });
+ok(caps?.['0x66eee']?.atomic?.status === 'unsupported', `wallet_getCapabilities reports an EOA honestly (${JSON.stringify(caps)})`);
+const call = { to: address, value: '0x0' };
+const atomic = await site
+  .request({ topic: session.topic, chainId: 'eip155:421614', request: { method: 'wallet_sendCalls', params: [{ version: '2.0.0', chainId: '0x66eee', from: address, atomicRequired: true, calls: [call, call] }] } })
+  .then(() => 'resolved', (e) => e?.code ?? e?.message);
+ok(atomic === 5760, `an atomic batch is refused with 5760 (${atomic})`);
+const batchPromise = site
+  .request({ topic: session.topic, chainId: 'eip155:421614', request: { method: 'wallet_sendCalls', params: [{ version: '2.0.0', chainId: '0x66eee', from: address, atomicRequired: false, calls: [call, call] }] } })
+  .then(() => 'resolved', (e) => e?.code ?? e?.message ?? 'rejected');
+const batchSheet = page.locator('dialog[open]');
+await batchSheet.waitFor({ timeout: 45_000 });
+await page.waitForTimeout(1000);
+if (shots) await page.screenshot({ path: `${shots}/real-8-send-calls.png` });
+ok((await batchSheet.getByText('Transaction 2 of 2').count()) > 0, 'the batch sheet lists every call');
+await batchSheet.getByRole('button', { name: /Reject/ }).click();
+const batchAnswer = await batchPromise;
+ok(batchAnswer !== 'resolved', `a rejected batch reaches the site (${batchAnswer})`);
 
 await site.disconnect({ topic: session.topic, reason: { code: 6000, message: 'test done' } });
 ok(true, 'disconnected');

@@ -125,12 +125,26 @@ export function wcSupported(env: ChainNet, account: string): WcSupported {
 }
 
 /** A namespace's chains, wherever the proposal put them: its `chains`, or its key (`eip155:1`). */
-function chainsOf(key: string, ns: WcNamespaceRequest): string[] {
+export function chainsOf(key: string, ns: WcNamespaceRequest): string[] {
   if (key.includes(':')) return [key];
   return Array.isArray(ns.chains) ? ns.chains : [];
 }
 
 export type WcProposalProblem = 'namespace' | 'chains' | 'methods' | 'events' | 'account';
+
+/**
+ * A namespace a session may carry besides EVM (Solana: `src/lib/walletConnectSolana.ts`), as a
+ * proposal is judged: the hook hands one in per namespace the wallet offers, so this module stays
+ * free of their rules.
+ */
+export interface WcExtraNamespace {
+  /** Whether a proposal's namespace key (`solana`, `solana:<reference>`) is this one's. */
+  owns(key: string): boolean;
+  /** Why a REQUIRED namespace of this kind cannot be honoured, or null. */
+  problem(key: string, ns: WcNamespaceRequest): WcProposalProblem | null;
+  /** The chains of this kind a session would hold: those the proposal names that the wallet has. */
+  offered(required: Record<string, WcNamespaceRequest> | undefined, optional: Record<string, WcNamespaceRequest> | undefined): string[];
+}
 
 /** The error a proposal is refused with for a problem. */
 export const WC_PROPOSAL_ERRORS: Record<WcProposalProblem, WcError> = {
@@ -142,26 +156,34 @@ export const WC_PROPOSAL_ERRORS: Record<WcProposalProblem, WcError> = {
 };
 
 /**
- * Whether the wallet can honour a proposal at all: every REQUIRED namespace is EVM, its chains
- * are the wallet's in `env`, its methods and events are ones the wallet answers; and at least one
- * chain, required or optional, is the wallet's. Optional ones it cannot honour are left out of
- * the session, not refused (`offeredChains`). Null when it can.
+ * Whether the wallet can honour a proposal at all: every REQUIRED namespace is EVM or one of
+ * `extra` (judged by it), its chains are the wallet's in `env`, its methods and events are ones
+ * the wallet answers; and at least one chain, required or optional, is the wallet's. Optional ones
+ * it cannot honour are left out of the session, not refused (`offeredChains`). Null when it can.
  */
 export function wcProposalProblem(
   required: Record<string, WcNamespaceRequest> | undefined,
   optional: Record<string, WcNamespaceRequest> | undefined,
   env: ChainNet,
   account: string | null,
+  extra: readonly WcExtraNamespace[] = [],
 ): WcProposalProblem | null {
   if (!account) return 'account';
   const ours = new Set(wcChains(env));
   for (const [key, ns] of Object.entries(required ?? {})) {
+    const other = extra.find((x) => x.owns(key));
+    if (other) {
+      const problem = other.problem(key, ns);
+      if (problem) return problem;
+      continue;
+    }
     if (key !== WC_NAMESPACE && !key.startsWith(`${WC_NAMESPACE}:`)) return 'namespace';
     if (chainsOf(key, ns).some((c) => !ours.has(c))) return 'chains';
     if ((ns.methods ?? []).some((m) => !(WC_METHODS as readonly string[]).includes(m))) return 'methods';
     if ((ns.events ?? []).some((e) => !(WC_EVENTS as readonly string[]).includes(e))) return 'events';
   }
-  return offeredChains(required, optional, env).length ? null : 'chains';
+  if (offeredChains(required, optional, env).length || extra.some((x) => x.offered(required, optional).length)) return null;
+  return 'chains';
 }
 
 /** The chain ids a session would hold: those the proposal names (required or optional) that are the wallet's in `env`. */

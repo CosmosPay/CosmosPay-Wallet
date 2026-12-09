@@ -16,6 +16,9 @@ import { PrimaryButton, GhostButton } from '@/ui/Buttons';
 import { Spinner } from '@/ui/Spinner';
 import { CloseIcon, LinkIcon } from '@/ui/Icons';
 import { WcReview } from '@/features/walletconnect/WcReview';
+import { WcSolanaRequest } from '@/features/walletconnect/WcSolanaRequest';
+import { WcCallsRequest } from '@/features/walletconnect/WcCallsRequest';
+import { WC_SOLANA_TITLE_KEYS } from '@/constants/walletConnectSolana';
 import '@/styles/features/walletconnect/wc-host.css';
 
 /**
@@ -34,6 +37,22 @@ export function WcHost({ store }: { store: WalletStore }) {
     <Sheet open={open} onClose={reject} labelledBy={titleId} placement={isDesktopLayout() ? 'center' : 'bottom'}>
       {pending.kind === 'proposal' ? (
         <ProposalBody key={`p${pending.id}`} store={store} pending={pending} titleId={titleId} onReject={reject} />
+      ) : pending.kind === 'solana' ? (
+        <WcSolanaRequest
+          key={`s${pending.id}`}
+          store={store}
+          pending={pending}
+          onReject={reject}
+          head={<RequestHead store={store} titleId={titleId} title={store.t(WC_SOLANA_TITLE_KEYS[pending.review.method])} pending={pending} onReject={reject} />}
+        />
+      ) : pending.kind === 'calls' ? (
+        <WcCallsRequest
+          key={`c${pending.id}`}
+          store={store}
+          pending={pending}
+          onReject={reject}
+          head={<RequestHead store={store} titleId={titleId} title={store.t('wc.calls.title')} pending={pending} onReject={reject} />}
+        />
       ) : (
         <RequestBody key={`r${pending.id}`} store={store} pending={pending} titleId={titleId} onReject={reject} />
       )}
@@ -70,6 +89,16 @@ function Head({ store, titleId, title, peer, onReject }: { store: WalletStore; t
   );
 }
 
+/** A request's head and the Verify verdict, for the bodies kept in their own files (Solana, EIP-5792 batches). */
+function RequestHead({ store, titleId, title, pending, onReject }: { store: WalletStore; titleId: string; title: string; pending: WcPending; onReject: () => void }) {
+  return (
+    <>
+      <Head store={store} titleId={titleId} title={title} peer={pending.peer} onReject={onReject} />
+      <VerifyNotice verify={pending.verify} t={store.t} />
+    </>
+  );
+}
+
 /** The Verify API's verdict, as the guide asks: a threat blocks, a mismatch and an unknown warn. */
 function VerifyNotice({ verify, t }: { verify: WcPending['verify']; t: WalletStore['t'] }) {
   if (verify === 'match') return <p className="wc-verified">{t('wc.verify.match')}</p>;
@@ -80,6 +109,7 @@ function ProposalBody({ store, pending, titleId, onReject }: { store: WalletStor
   const t = store.t;
   const [busy, setBusy] = useState(false);
   const account = store.addressOn('eth');
+  const solanaAccount = pending.solana ? store.addressOn('solana') : null;
   const blocked = pending.verify === 'threat' || !!pending.problem;
   const approve = async () => {
     setBusy(true);
@@ -92,12 +122,16 @@ function ProposalBody({ store, pending, titleId, onReject }: { store: WalletStor
       <VerifyNotice verify={pending.verify} t={t} />
       <div className="wc-card">
         <KVRow label={t('approve.evm.rowAccount')} value={account ? shortAddr(account, 8, 6) : '—'} mono />
+        {solanaAccount && <KVRow label={t('wc.sol.rowAccount')} value={shortAddr(solanaAccount, 8, 6)} mono />}
         <KVRow
           label={t('wc.networks')}
-          value={pending.chains.map((id) => {
-            const c = evmDappChain(store.chainNet, id);
-            return c ? networkNameOn(c.network, store.chainNet) : String(id);
-          }).join(', ') || '—'}
+          value={[
+            ...pending.chains.map((id) => {
+              const c = evmDappChain(store.chainNet, id);
+              return c ? networkNameOn(c.network, store.chainNet) : String(id);
+            }),
+            ...(solanaAccount ? [store.networkName('solana')] : []),
+          ].join(', ') || '—'}
         />
       </div>
       <p className="wc-note">{t('wc.proposalNote')}</p>

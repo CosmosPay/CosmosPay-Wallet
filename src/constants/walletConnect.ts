@@ -5,6 +5,7 @@
  * mobile apps and the extension alike. The site shows a QR (a `wc:` pairing URI); the wallet
  * scans or pastes it, approves a session, and answers its requests through the relay.
  */
+import { WC_CALLS_METHODS } from '@/constants/walletConnectCalls';
 
 /**
  * Cosmos's own project on dashboard.walletconnect.com (a "Wallet" project), compiled in like the
@@ -14,15 +15,19 @@
  */
 export const WC_DEFAULT_PROJECT_ID = 'a4a9322c6efd4b491c0b194fe68d0e65';
 
-/** The CAIP-2 namespace of every chain the wallet offers: EVM only. */
+/**
+ * The CAIP-2 namespace of the EVM chains the wallet offers. Solana is a namespace of its own
+ * (`constants/walletConnectSolana.ts`).
+ */
 export const WC_NAMESPACE = 'eip155';
 
 /**
- * The methods a session may carry. `eth_signTypedData` (no version) is read as v4, the shape
+ * The methods an EVM session may carry. `eth_signTypedData` (no version) is read as v4, the shape
  * every current site sends under it; `wallet_switchEthereumChain` is answered for a chain the
- * session already holds. Everything else a site asks is refused as unsupported.
+ * session already holds; the EIP-5792 calls are `constants/walletConnectCalls.ts`. Everything else
+ * a site asks is refused as unsupported.
  */
-export const WC_METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'eth_signTypedData', 'wallet_switchEthereumChain'] as const;
+export const WC_METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'eth_signTypedData', 'wallet_switchEthereumChain', ...WC_CALLS_METHODS] as const;
 export type WcMethod = (typeof WC_METHODS)[number];
 
 /** The methods that sign: each opens the approval (the rest are answered without one). */

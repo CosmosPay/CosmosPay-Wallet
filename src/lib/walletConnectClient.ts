@@ -52,10 +52,10 @@ export type WcProposalEvent = WalletKitTypes.SessionProposal;
 export type WcRequestEvent = WalletKitTypes.SessionRequest;
 export type WcSession = ReturnType<Kit['getActiveSessions']>[string];
 
-/** The SDK's own namespace builder (CAIP-25's required/optional rules), from `supported`. */
-export async function wcApprovedNamespaces(proposal: WcProposalEvent['params'], supported: WcSupported) {
+/** The SDK's own namespace builder (CAIP-25's required/optional rules), from what the wallet supports per namespace. */
+export async function wcApprovedNamespaces(proposal: WcProposalEvent['params'], supported: Record<string, WcSupported>) {
   const { buildApprovedNamespaces } = await import('@walletconnect/utils');
-  return buildApprovedNamespaces({ proposal, supportedNamespaces: { eip155: supported } });
+  return buildApprovedNamespaces({ proposal, supportedNamespaces: supported });
 }
 
 /** A JSON-RPC result for request `id`. */

@@ -318,6 +318,10 @@ import { cachedPublicKey, warmPublicKey } from '@/lib/publicKey';
 import { useWalletConnect, type WcPeer } from '@/state/useWalletConnect';
 import { wcEnabled } from '@/lib/walletConnectClient';
 import type { EvmReview } from '@/lib/evmReview';
+import type { SolanaReview } from '@/lib/solanaReview';
+import type { SolanaDappResult } from '@/lib/solanaDappSign';
+import type { CallsReview } from '@/lib/walletConnectCalls';
+import type { DappBatchResult } from '@/lib/evmDappSend';
 import { EVM_ERR } from '@/constants/evmDapp';
 import { rampSessionProblem, rampWalletNetwork, type RampMarket, type RampOrder, type RampQuote, type RampSession, type RampTokenPage } from '@/lib/p2pRamp';
 import { RAMP_NATIVE_TOKEN, RAMP_SESSIONS_PAGE, RAMP_TOKENS_PAGE, type RampSide } from '@/constants/ramp';
@@ -4337,6 +4341,85 @@ export function useWalletStore() {
     [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
   );
 
+  /**
+   * Sign (or sign and send) a Solana request a site made over WalletConnect, on the same terms as
+   * `signForSite`: the gate always, the Solana key of the account the request was read for
+   * (`lib/solanaDappSign.ts` checks it spells it), the session epoch, the key wiped after.
+   */
+  const signSolanaForSite = useCallback(
+    async (review: SolanaReview, peer: WcPeer): Promise<SolanaDappResult | null> => {
+      const { SolanaDappRefused } = await import('@/lib/solanaReview');
+      if (review.refusal || !review.account) {
+        throw new SolanaDappRefused(review.refusal ?? 'approve.evm.err.params', review.refusalMessage || 'Refused.', review.refusalCode);
+      }
+      const { signSolanaDappRequest } = await import('@/lib/solanaDappSign');
+      const sends = review.method === 'solana_signAndSendTransaction';
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature(
+          { title: t(sends ? 'wc.confirmSendTitle' : 'wc.confirmSignTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) },
+          true,
+        );
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner('solana');
+        try {
+          guardSession(epoch);
+          const out = await signSolanaDappRequest({ review, secret, owner });
+          if (sends) refreshAfterOperation();
+          return out;
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
+  );
+
+  /**
+   * Send an EIP-5792 batch a site made over WalletConnect: ONE pass of the gate for the batch the
+   * person approved call by call, then every call as its own transaction, in order
+   * (`sendDappBatch`), with the key of the account the batch was read for, wiped after.
+   */
+  const sendCallsForSite = useCallback(
+    async (review: CallsReview, peer: WcPeer): Promise<DappBatchResult | null> => {
+      const [evm, { sendDappBatch }] = await Promise.all([import('@/lib/evmDapp'), import('@/lib/evmDappSend')]);
+      const chain = review.calls[0]?.chain ?? null;
+      const txs = review.calls.map((c) => (c.request?.kind === 'sendTransaction' ? c.request.tx : null));
+      if (review.refusal || !review.account || !chain || txs.some((tx) => tx === null)) {
+        throw new evm.EvmDappRefused(review.refusal ?? 'approve.evm.err.params', review.refusalMessage || 'Refused.', review.refusalCode);
+      }
+      const account = review.account;
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.confirmSendTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) }, true);
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner(chain.network);
+        try {
+          if (owner.toLowerCase() !== account.toLowerCase()) {
+            throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+          }
+          guardSession(epoch);
+          const out = await sendDappBatch({ chain, env: review.env, secret, txs: txs.filter((tx) => tx !== null) });
+          refreshAfterOperation();
+          return out;
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
+  );
+
   const walletConnect = useWalletConnect({
     enabled: wcEnabled(),
     active: !!session,
@@ -4346,6 +4429,9 @@ export function useWalletStore() {
     t,
     flash,
     sign: signForSite,
+    solanaAccount: addressOnNetwork('solana'),
+    signSolana: signSolanaForSite,
+    sendCalls: sendCallsForSite,
   });
   const quoteChainSwap = useCallback(
     async (chain: OtherChain, amount: string, from: ChainToken, to: ChainToken, slippageBps: number = CHAIN_SWAP_SLIPPAGE_BPS): Promise<SwapQuote | null> => {
