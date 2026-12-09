@@ -5,7 +5,8 @@
  * mobile apps and the extension alike. The site shows a QR (a `wc:` pairing URI); the wallet
  * scans or pastes it, approves a session, and answers its requests through the relay.
  */
-import { WC_CALLS_METHODS } from '@/constants/walletConnectCalls';
+// No imports here: scripts/build-extension.ts loads this file under plain Node, where the `@/`
+// alias does not resolve.
 
 /**
  * Cosmos's own project on dashboard.walletconnect.com (a "Wallet" project), compiled in like the
@@ -24,10 +25,20 @@ export const WC_NAMESPACE = 'eip155';
 /**
  * The methods an EVM session may carry. `eth_signTypedData` (no version) is read as v4, the shape
  * every current site sends under it; `wallet_switchEthereumChain` is answered for a chain the
- * session already holds; the EIP-5792 calls are `constants/walletConnectCalls.ts`. Everything else
- * a site asks is refused as unsupported.
+ * session already holds; the last three are EIP-5792's calls (`WC_CALLS_METHODS` in
+ * `constants/walletConnectCalls.ts`, which a unit test keeps in this list). Everything else a site
+ * asks is refused as unsupported.
  */
-export const WC_METHODS = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'eth_signTypedData', 'wallet_switchEthereumChain', ...WC_CALLS_METHODS] as const;
+export const WC_METHODS = [
+  'eth_sendTransaction',
+  'personal_sign',
+  'eth_signTypedData_v4',
+  'eth_signTypedData',
+  'wallet_switchEthereumChain',
+  'wallet_getCapabilities',
+  'wallet_sendCalls',
+  'wallet_getCallsStatus',
+] as const;
 export type WcMethod = (typeof WC_METHODS)[number];
 
 /** The methods that sign: each opens the approval (the rest are answered without one). */
