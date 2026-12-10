@@ -222,6 +222,7 @@ const NOT_RESTORED: ReadonlySet<Screen> = new Set<Screen>([
   'bankaccount',
   'deposit',
   'withdraw',
+  'wc-pay',
 ]);
 
 /** Where a restored session lands: the kept screen when it stands on its own, else its tab. */

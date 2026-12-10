@@ -854,6 +854,23 @@ calls `src/lib/walletConnectNet.ts`, the 1-Click Auth `src/lib/walletConnectAuth
 sign-in (CACAOs checked by the SDK's own `validateSignedCacao`) and the web `wc` page pairing from its
 address. What only a phone can show (the OS opening the app, the way back, Link Mode) needs a device.
 
+**WalletConnect Pay is on trial** (2026-12-09), off unless the build sets `PUBLIC_WALLETCONNECT_PAY=on`
+(`WC_PAY_ENABLED` in `src/constants/features.ts`); its Pay ID is the project id, set up for Pay on the
+dashboard. A shop's payment link, scanned or pasted on "Connect a site", opens screen `wc-pay`
+(`src/features/walletconnect/WcPay.tsx`, flow `src/state/useWalletConnectPay.ts`, rules
+`src/lib/walletConnectPay.ts`): only `https://pay.walletconnect.com` links, a `wc:` URI carrying one in
+`pay`, or a bare `pay_` id; the gateway's options for the wallet's 0x accounts (the chains a site sees),
+its Solana account and its Stellar account on the mode's network; its hosted information form in a
+frame, read only from its own origin; then every action routed to the option's own chain and account
+(`payRoutes`) and read like a site's request (`reviewEvmRequest`, `readSolana`), with the same warnings
+and acknowledgement, signed behind ONE pass of the gate (`signPayActions` in the store), confirmed and
+asked again after `pollInMs` until final. A Stellar action is `stellar_signXDR`: the envelope goes
+through `assertSafeToSign` with intent `wc-pay` (`reviewStellarPay`, and again before the key) — one
+`payment`, to one third party, from this account, no more than the chosen way's amount in its asset
+(`payStellarBound`) — and is handed back signed, never submitted: the gateway submits it.
+Not done yet: a custom form when the gateway gives no hosted one, bounding each action's amount by the
+option's, the extension's CSP (`wasm-unsafe-eval`, the gateway's host) and links that open the app.
+
 ## Unlocking with the phone, and answering the gate
 
 `src/lib/deviceAuth.ts` seals the session's **vault key** under a random 32-byte key and

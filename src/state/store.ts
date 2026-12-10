@@ -316,7 +316,9 @@ import { buildKind } from '@/lib/platform';
 import { registerAppWorker } from '@/lib/installable';
 import { cachedPublicKey, warmPublicKey } from '@/lib/publicKey';
 import { useWalletConnect, type WcPeer } from '@/state/useWalletConnect';
+import { useWalletConnectPay, type WcPayReview } from '@/state/useWalletConnectPay';
 import { wcEnabled } from '@/lib/walletConnectClient';
+import { WC_PAY_ENABLED } from '@/constants/features';
 import type { EvmReview } from '@/lib/evmReview';
 import type { SolanaReview } from '@/lib/solanaReview';
 import type { SolanaDappResult } from '@/lib/solanaDappSign';
@@ -4465,6 +4467,114 @@ export function useWalletStore() {
     [exclusive, requestSignature, networkSigner, guardSession, flash, t],
   );
 
+  /**
+   * Sign a WalletConnect Pay payment's actions (`state/useWalletConnectPay.ts`) behind ONE pass of
+   * the gate: each was read like a site's request (`reviewEvmRequest`, `reviewSolanaRequest`) and
+   * approved on the payment's screen. In order: an EVM transaction is sent (its hash is the
+   * result), a message or typed data is signed, a Solana transaction is signed and handed back
+   * for the gateway to broadcast, a Stellar envelope is held to the signing guard once more (intent
+   * `wc-pay`, against the wallet as it is now) and signed, never submitted: the gateway submits it.
+   * Same account checks and session epoch as `signForSite`, each key wiped after. Null when the
+   * gate was not passed.
+   */
+  const signPayActions = useCallback(
+    async (items: WcPayReview[], merchant: string): Promise<string[] | null> => {
+      const [evm, { sendDappTransaction }, { SolanaDappRefused }, { signSolanaDappRequest }] = await Promise.all([
+        import('@/lib/evmDapp'),
+        import('@/lib/evmDappSend'),
+        import('@/lib/solanaReview'),
+        import('@/lib/solanaDappSign'),
+      ]);
+      for (const item of items) {
+        if (item.family === 'evm') {
+          const r = item.review;
+          if (r.refusal || !r.request || !r.chain || !r.account || r.request.kind === 'connect') {
+            throw new evm.EvmDappRefused(r.refusal ?? 'approve.evm.err.params', r.refusalMessage || 'Refused.', r.refusalCode);
+          }
+        } else if (item.family === 'solana') {
+          const r = item.review;
+          if (r.refusal || !r.account || r.method !== 'solana_signTransaction') {
+            throw new SolanaDappRefused(r.refusal ?? 'approve.evm.err.params', r.refusalMessage || 'Refused.', r.refusalCode);
+          }
+        } else {
+          const r = item.review;
+          if (r.refusal || !r.bound || !r.account || r.account !== session?.publicKey) {
+            throw Object.assign(new Error('Refused.'), { key: r.refusal ?? 'wc.pay.err.stellar' });
+          }
+        }
+      }
+      const sends = items.some((i) => i.family === 'evm' && i.review.request?.kind === 'sendTransaction');
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.pay.confirmTitle'), message: t('wc.pay.confirmMsg', { merchant }) }, true);
+        if (!ok) return null;
+        const out: string[] = [];
+        for (const item of items) {
+          if (item.family === 'evm') {
+            const { request, chain, account } = item.review;
+            if (!request || !chain || !account || request.kind === 'connect') throw new evm.EvmDappRefused('approve.evm.err.params', 'Refused.', EVM_ERR.invalidParams);
+            const { owner, secret } = await networkSigner(chain.network);
+            try {
+              if (owner.toLowerCase() !== account.toLowerCase()) {
+                throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+              }
+              guardSession(epoch);
+              if (request.kind === 'personalSign') out.push(evm.signEvmDigest(evm.personalSignDigest(request.message), secret));
+              else if (request.kind === 'signTypedData') out.push(evm.signEvmDigest(evm.typedDataDigest(request.typed), secret));
+              else out.push(await sendDappTransaction({ chain, env: item.review.env, secret, tx: request.tx }));
+            } finally {
+              secret.fill(0);
+            }
+          } else if (item.family === 'solana') {
+            const { owner, secret } = await networkSigner('solana');
+            try {
+              guardSession(epoch);
+              const signed = await signSolanaDappRequest({ review: item.review, secret, owner });
+              if (!('transaction' in signed)) throw new SolanaDappRefused('approve.evm.err.params', 'No signed transaction.');
+              out.push(signed.transaction);
+            } finally {
+              secret.fill(0);
+            }
+          } else {
+            const { xdr, account, bound } = item.review;
+            if (!account || !bound || account !== session?.publicKey) throw Object.assign(new Error('Refused.'), { key: 'wc.pay.err.account' });
+            guardSession(epoch);
+            try {
+              assertSafeToSign(network, xdr, { signer: account, intent: 'wc-pay', destinations: 'counterparty', maxSend: bound });
+            } catch (e) {
+              throw Object.assign(new Error(e instanceof Error ? e.message : 'Refused.'), { key: 'wc.pay.err.stellar' });
+            }
+            guardSession(epoch);
+            out.push(await signEnvelope(xdr));
+          }
+        }
+        if (sends) refreshAfterOperation();
+        return out;
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, signEnvelope, session, network, flash, t],
+  );
+
+  const walletConnectPay = useWalletConnectPay({
+    enabled: WC_PAY_ENABLED && wcEnabled(),
+    active: !!session,
+    env: chainNet,
+    evmAccount: addressOnNetwork('eth'),
+    solanaAccount: addressOnNetwork('solana'),
+    stellarAccount: session?.publicKey ?? null,
+    stellarNet: network,
+    theme,
+    t,
+    flash,
+    go: navigate,
+    signActions: signPayActions,
+  });
+
   const walletConnect = useWalletConnect({
     enabled: wcEnabled(),
     active: !!session,
@@ -8337,6 +8447,7 @@ export function useWalletStore() {
     setDiagnostics,
     confirmReq,
     ...walletConnect,
+    ...walletConnectPay,
     requestSignature,
     resolveConfirm,
     setWalletAvatar,

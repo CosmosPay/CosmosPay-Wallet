@@ -54,6 +54,35 @@ export function wcClient(): Promise<Kit> {
   return client;
 }
 
+type PayClient = InstanceType<(typeof import('@walletconnect/pay'))['WalletConnectPay']>;
+
+let payClient: Promise<PayClient> | null = null;
+
+/**
+ * WalletConnect Pay's client (`src/state/useWalletConnectPay.ts`), on its own: a payment needs no
+ * relay socket and no session, so it does not start WalletKit. Its app id is the project id, the
+ * "WalletConnect Pay ID" the dashboard shows once Pay is set up for the project (before that the
+ * gateway answers "Invalid API key"). Loaded on first use (it carries a WebAssembly module); a
+ * failed start is forgotten, so the next use retries.
+ */
+export function wcPayClient(): Promise<PayClient> {
+  const projectId = wcProjectId();
+  if (!projectId) return Promise.reject(new Error('WalletConnect is not configured.'));
+  payClient ??= (async () => {
+    const { WalletConnectPay } = await import('@walletconnect/pay');
+    if (!WalletConnectPay.isAvailable()) throw new Error('WalletConnect Pay is not available here.');
+    return new WalletConnectPay({ appId: projectId, logger: 'silent' });
+  })().catch((e: unknown) => {
+    payClient = null;
+    throw e;
+  });
+  return payClient;
+}
+
+export type WcPayOptions = Awaited<ReturnType<PayClient['getPaymentOptions']>>;
+export type WcPayOption = WcPayOptions['options'][number];
+export type WcPayConfirm = Awaited<ReturnType<PayClient['confirmPayment']>>;
+
 export type WcProposalEvent = WalletKitTypes.SessionProposal;
 export type WcRequestEvent = WalletKitTypes.SessionRequest;
 export type WcAuthEvent = WalletKitTypes.SessionAuthenticate;

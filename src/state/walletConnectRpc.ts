@@ -64,7 +64,7 @@ const siteOf = (peer: WcPeer) => peer.host || peer.name;
  * from the mode's node, owned by the lookup-table program or not read at all (an unread table is
  * a refusal in the review, never a guess).
  */
-async function readSolana(method: string, params: unknown, account: string | null, env: ChainNet): Promise<SolanaReview> {
+export async function readSolana(method: string, params: unknown, account: string | null, env: ChainNet): Promise<SolanaReview> {
   const lib = await import('@/lib/solanaReview');
   const tables = new Map<string, string[]>();
   const names = lib.solanaRequestTables(method, params);

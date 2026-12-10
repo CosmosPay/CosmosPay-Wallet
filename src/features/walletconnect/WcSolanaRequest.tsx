@@ -68,7 +68,7 @@ export function WcSolanaRequest({
             </div>
           )}
           {review.txs.map((tx, i) => (
-            <TxRows key={i} tx={tx} index={i} total={review.txs.length} us={review.account ?? ''} t={t} store={store} />
+            <SolanaTxRows key={i} tx={tx} index={i} total={review.txs.length} us={review.account ?? ''} t={t} store={store} />
           ))}
         </div>
       </div>
@@ -97,7 +97,7 @@ export function WcSolanaRequest({
   );
 }
 
-function TxRows({ tx, index, total, us, t, store }: { tx: SolanaTxReview; index: number; total: number; us: string; t: TFn; store: WalletStore }) {
+export function SolanaTxRows({ tx, index, total, us, t, store }: { tx: SolanaTxReview; index: number; total: number; us: string; t: TFn; store: WalletStore }) {
   const sol = (lamports: bigint) => `${store.num.decimal(formatUnits(lamports, SOL_DECIMALS))} SOL`;
   return (
     <div className="wc-review-block">
