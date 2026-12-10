@@ -782,6 +782,19 @@ answers its requests in a sheet over any screen (`src/features/walletconnect/`).
   WalletConnect sessions are their own grant: Settings lists and disconnects them apart from the
   extension's lists.
 
+**The extension finds a site's link by itself** (the user's call, 2026-12-09: no copy and paste).
+While it is open and unlocked it looks when it opens, when it takes the focus back and every
+`WC_AUTO_LOOK_POLL_MS` while in view. It checks the clipboard first. Then it asks the active tab's
+page through the content script, which answers `WC_SCAN_MESSAGE` with the page's `wc:` links and
+the square pictures in view and never with any other text (`extension-src/content.js`). Last it
+captures the tab under `activeTab`, which only the popup can do: a side panel is never opened over
+the tab, so it gets no grant. `src/lib/screenQr.ts` decodes the pictures on the device, and
+`src/lib/wcAutoLink.ts` remembers which links were acted on, so each is offered once. Finding a link
+connects nothing, because the proposal sheet still asks. A relay that refuses the extension's
+origin never errors back, so a pairing waits `WC_PROPOSAL_WAIT_MS` for the proposal and then says
+so. Keep the project's domain list on the WalletConnect dashboard EMPTY (2026-12-09): an extension's
+origin is not a domain, and Firefox's differs per install.
+
 ## Unlocking with the phone, and answering the gate
 
 `src/lib/deviceAuth.ts` seals the session's **vault key** under a random 32-byte key and
@@ -984,9 +997,11 @@ Eight rules:
   `backupMessage` are pinned to the same literals in `tests/unit/signIn.test.ts` and in the
   community server's own test; change one side and both tests must change, or no sign-in can
   finish. `recoverySetupMessage` is the third, for the sponsored setup.
-- **A finished sign-in lives in memory.** Its session token can create an account; the store
-  keeps it in `signInDraft` for as long as the screen that uses it and exposes a summary to
-  components, never the token or the box.
+- **A finished sign-in lives in memory, and sealed with the first run.** Its session token can
+  create an account; the store keeps it in `signInDraft` for as long as the screen that uses it and
+  exposes a summary to components, never the token or the box. A first-run one is also in the
+  sealed first-run record (`src/lib/onboardingKeep.ts`) until the token expires, so a closed popup
+  comes back to its password step (the user's call, 2026-12-09); nowhere else.
 
 ### Easy recovery: a wallet crosses devices with a QR and a code
 
@@ -1112,12 +1127,16 @@ Seven rules, each one a way this breaks:
   so the next onboarding does not inherit a button for a vault it never sealed.
 
 **Recovering never needs signers on the account** (the user's call, 2026-11-25: "que no se
-necesiten firmas para recuperar la cuenta"). Home offers the backup's email door
-(`features/wallet/ProtectAccountCard.tsx`) to a backed-up wallet that does not have it yet — a
-passkey-only wallet has no password to fall back on, and the door is what stands in for one. It
-brings back the same phrase and every address, needs no funded account and locks no XLM; turning
-it on re-seals the backup with the password or the passkey. "Not now" is remembered per account.
-SEP-30 is never offered on Home: Settings shows it only to a wallet without a cloud backup (the
+necesiten firmas para recuperar la cuenta"). Every backed-up wallet gets the backup's email door,
+and the person is never asked for it (the user's call, 2026-12-09) — a passkey-only wallet has no
+password to fall back on, and the door is what stands in for one. It brings back the same phrase
+and every address, needs no funded account and locks no XLM. A sign-in files it as it creates or
+restores the backup, and records a door the backup already had (every restore path, the other
+backups included: an unrecorded door is one the wallet would ask for again); a wallet still
+without one (`needsEmailDoor` in `lib/backupRecovery.ts`) gets it quietly after the next password
+or passkey unlock (`protectBackupsQuietly`, re-sealed with what opened the device). Home's card
+that asked for it (`features/wallet/ProtectAccountCard.tsx`) is off (`PROTECT_CARD_ENABLED`);
+Settings keeps the manual control. SEP-30 is never offered on Home: Settings shows it only to a wallet without a cloud backup (the
 one case the door cannot cover) or one that already has it on, to manage or turn off. The Wallet
 tab's recovery row counts either door as on.
 
@@ -1691,8 +1710,26 @@ compile error. Neither map has a `default` any more; an unknown screen used to r
   email, the account to recover, the restore's passkey box, and the phrase check's gaps and
   placed words. Never a password, a recovery phrase, a secret key or a one-time code, nor an
   acknowledgement that gives something up (replacing a backup, a changed phrase): those are
-  asked again. Memory only; a terminal screen or a lock forgets it, and a new phrase clears
-  "I saved it".
+  asked again. Held in memory and kept with the first run or the session when the popup closes
+  (next rule); a terminal screen or a lock forgets it, and a new phrase clears "I saved it".
+- **Every view comes back** (the user's call, 2026-12-09: the extension's popup closed behind
+  people reading the code in their inbox, signing in on the provider's tab or looking for a pen,
+  and reopening it at Welcome was where they gave up). Before any wallet is on the device the
+  store keeps the whole first run in ONE record sealed like the kept session
+  (`src/lib/onboardingKeep.ts`: AES-GCM under a non-extractable key, IndexedDB `cosmos-first-run`,
+  a day since the last change): the path with its steps, the phrase THIS device generated and its
+  check, the profile, the profile email's code claim and proof, a finished sign-in until its token
+  expires, and the first run's kept inputs (`FIRST_RUN_INPUTS`). Boot opens it again instead of
+  Welcome, with real history entries behind it; the path stops before the first step whose draft
+  did not come back (`enterablePath`), so an import (whose pasted phrase or key is never kept)
+  comes back to the import step, empty. Still never kept: a typed password, a one-time code, a
+  pasted phrase or key, and an acknowledgement that gives something up (replacing a backup). A
+  wallet on the device, a session or Welcome again drops the record. The sign-in's pending code
+  is kept beside it (`saveSignInCode` in `src/lib/signIn.ts`: the claim and the inbox, never the
+  code, for the server's 15 minutes); without it the code step lands on the step before
+  (`landingPath`). Inside a session the kept session carries the step, the way back and the
+  session's kept inputs too (`landingPlace`, `SESSION_INPUTS` in `src/lib/sessionKeep.ts`).
+  `tests/unit/onboardingKeep.test.ts` and `tests/unit/sessionKeep.test.ts` pin all of it.
 - **The phrase check takes a drag as well as a tap** (`features/onboarding/useWordDrag.ts`):
   pointer events, so finger, mouse and pen alike — phone wallets work this way and the person
   learns it here. The tap stays (WCAG 2.5.7). The dragged word is a ghost portalled into the
@@ -1746,7 +1783,9 @@ Both live in `lib/`, not in the store hook — the hook is unreachable from
 ## The session is kept, and the auto-lock bounds it
 
 The user's call (2026-10-29): a session survives a reload, a closed popup and a browser
-restart, and comes back on the screen it was on. `src/lib/sessionKeep.ts` seals the vault key
+restart, and comes back on the screen it was on — since 2026-12-09 on its step too, with the way
+back and what its screens had chosen (`landingPlace`, `SESSION_INPUTS`, for the release that wrote
+them). `src/lib/sessionKeep.ts` seals the vault key
 under a NON-EXTRACTABLE AES-GCM key generated in the browser, bound to the wallet id, and keeps
 both in IndexedDB with `lastActive`, the auto-lock and the place; the store keeps it when a
 session opens or changes key, drops it (record and wrapping key) when one ends, and restores

@@ -58,6 +58,9 @@ const Ready = object({
   idToken: optional(id),
 });
 
+/** A finished sign-in on its own: what a closed popup's first run kept (`lib/onboardingKeep.ts`). */
+export const SignInReadyShape = variant('status', { ready: Ready });
+
 export const SignInClaimShape = variant('status', {
   ready: Ready,
   verify_email: object({ claimToken: id, expiresInSeconds: num, email: str }),

@@ -22,20 +22,43 @@
  * no longer opens the wallet's box (the store checks that) is dropped, and the lock screen
  * shows. A lock drops the record and the wrapping key with it.
  */
-import { AUTO_LOCK_CHOICES_MS } from '@/constants/app';
+import { APP_VERSION, AUTO_LOCK_CHOICES_MS } from '@/constants/app';
+import { SESSION_INPUTS } from '@/constants/keptInputs';
 import { importVaultKey, type KdfParams, type VaultKey } from '@/lib/crypto';
-import { AUTH_SCREENS, TAB_SCREEN, isScreen, isScreenOn, isTab, type Screen, type Tab } from '@/lib/screens';
+import { indexedDbBackend, serialQueue, type KeepBackend } from '@/lib/idbKeep';
+import type { NavPlace } from '@/lib/navHistory';
+import { AUTH_SCREENS, SCREENS, TAB_SCREEN, isScreen, isScreenOn, isTab, type Screen, type Tab } from '@/lib/screens';
 
-/** Where the person was: the screen, and the tab it belongs to. */
+export type { KeepBackend } from '@/lib/idbKeep';
+
+/**
+ * Where the person was: the screen, the tab it belongs to, the step inside it and the places
+ * behind it — so a restored session is on the same step, and "back" walks the same way
+ * (the user's call, 2026-12-09: every view comes back).
+ */
 export interface KeptPlace {
   screen: Screen;
   tab: Tab;
+  step?: string;
+  path?: NavPlace[];
+}
+
+/**
+ * What the session's screens had chosen (`SESSION_INPUTS`: Home's tab and network filter, the
+ * ramp's and the charge's forms), tagged with the release that wrote it: a component reads a
+ * kept input as the shape it writes, so one from another release is left out, never adopted.
+ */
+export interface KeptInputs {
+  version: string;
+  values: Record<string, unknown>;
 }
 
 export interface KeptSession {
   walletId: string;
   vaultKey: VaultKey;
   place: KeptPlace | null;
+  /** The kept inputs to put back, already checked against this release. */
+  inputs: Record<string, unknown>;
 }
 
 interface KeptRecord {
@@ -47,71 +70,31 @@ interface KeptRecord {
   lastActive: number;
   lockMs: number;
   place: KeptPlace | null;
-}
-
-/** Where the record and the wrapping key live: IndexedDB in the app, anything in a test. */
-export interface KeepBackend {
-  get(key: string): Promise<unknown>;
-  put(key: string, value: unknown): Promise<void>;
-  del(key: string): Promise<void>;
+  inputs?: KeptInputs;
 }
 
 const DB_NAME = 'cosmos-session';
-const DB_STORE = 'keep';
 const RECORD = 'session';
 const WRAP = 'wrap';
 /** The longest a record may name, whatever it says: the longest choice there is. */
 const MAX_LOCK_MS = Math.max(...AUTO_LOCK_CHOICES_MS);
 /** A `lastActive` this far in the future is a clock that moved, or a forged record. */
 const FUTURE_SLACK_MS = 60_000;
-
-function indexedDbBackend(): KeepBackend {
-  const open = () =>
-    new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  const run = async (mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest): Promise<unknown> => {
-    const db = await open();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(DB_STORE, mode);
-        const req = op(tx.objectStore(DB_STORE));
-        tx.oncomplete = () => resolve(req.result);
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-  };
-  return {
-    get: (key) => run('readonly', (s) => s.get(key)),
-    put: async (key, value) => void (await run('readwrite', (s) => s.put(value, key))),
-    del: async (key) => void (await run('readwrite', (s) => s.delete(key))),
-  };
-}
+/** A step name as the screens write them: short, lowercase, dashes. */
+const STEP_RE = /^[a-z][a-z0-9-]{0,31}$/;
+/** The longest path kept behind a screen. */
+const MAX_PATH = 24;
 
 let backend: KeepBackend | null = null;
-const kv = (): KeepBackend => (backend ??= indexedDbBackend());
+const kv = (): KeepBackend => (backend ??= indexedDbBackend(DB_NAME));
 
 /** Tests only: a backend that is not IndexedDB (`null` goes back to it). */
 export function setKeepBackend(b: KeepBackend | null): void {
   backend = b;
 }
 
-/**
- * One operation at a time, in call order. A lock right after an unlock must drop what the
- * unlock kept, not race it and lose.
- */
-let queue: Promise<unknown> = Promise.resolve();
-function serial<T>(op: () => Promise<T>): Promise<T> {
-  const next = queue.then(op, op);
-  queue = next.catch(() => undefined);
-  return next;
-}
+/** One operation at a time, in call order: a lock right after an unlock drops what it kept. */
+const serial = serialQueue();
 
 const subtle = () => globalThis.crypto.subtle;
 const boundTo = (walletId: string) => new TextEncoder().encode(`cosmos-session/v1:${walletId}`);
@@ -129,8 +112,32 @@ function asRecord(value: unknown): KeptRecord | null {
   const r = value as Partial<KeptRecord> | undefined;
   if (!r || r.v !== 1 || typeof r.walletId !== 'string' || !(r.iv instanceof Uint8Array) || !(r.sealed instanceof ArrayBuffer)) return null;
   if (typeof r.lastActive !== 'number' || typeof r.lockMs !== 'number' || !r.kdf || typeof r.kdf.salt !== 'string') return null;
-  const place = r.place && isScreen(r.place.screen) && isTab(r.place.tab) ? r.place : null;
+  const place = r.place && isScreen(r.place.screen) && isTab(r.place.tab) ? readPlace(r.place) : null;
   return { ...(r as KeptRecord), place };
+}
+
+/** A place as written, keeping only a step and a path that read as this build writes them. */
+function readPlace(p: KeptPlace): KeptPlace {
+  const out: KeptPlace = { screen: p.screen, tab: p.tab };
+  if (typeof p.step === 'string' && STEP_RE.test(p.step)) out.step = p.step;
+  if (Array.isArray(p.path)) {
+    const path: NavPlace[] = [];
+    for (const q of p.path.slice(-MAX_PATH)) {
+      if (!q || typeof q !== 'object' || !isScreen(q.screen)) continue;
+      path.push(typeof q.step === 'string' && STEP_RE.test(q.step) ? { screen: q.screen, step: q.step } : { screen: q.screen });
+    }
+    out.path = path;
+  }
+  return out;
+}
+
+/** The session's kept inputs, when this release wrote them; otherwise none. */
+export function readKeptInputs(inputs: unknown, version = APP_VERSION): Record<string, unknown> {
+  const k = inputs as Partial<KeptInputs> | undefined;
+  if (!k || k.version !== version || !k.values || typeof k.values !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  for (const key of SESSION_INPUTS) if (k.values[key] !== undefined) out[key] = k.values[key];
+  return out;
 }
 
 /** Still inside its auto-lock window — with the window capped and the clock checked. */
@@ -162,8 +169,16 @@ export function keepSession(walletId: string, vk: VaultKey, lockMs: number, plac
   });
 }
 
-/** Note activity, a new place or a new auto-lock on the kept session. Nothing kept: nothing to do. */
-export function touchKeptSession(patch: { lastActive?: number; place?: KeptPlace; lockMs?: number }): Promise<void> {
+/**
+ * Note activity, a new place, a new auto-lock or what the screens chose on the kept session.
+ * Nothing kept: nothing to do.
+ */
+export function touchKeptSession(patch: {
+  lastActive?: number;
+  place?: KeptPlace;
+  lockMs?: number;
+  inputs?: Record<string, unknown>;
+}): Promise<void> {
   return serial(async () => {
     const r = asRecord(await kv().get(RECORD));
     if (!r) return;
@@ -172,6 +187,7 @@ export function touchKeptSession(patch: { lastActive?: number; place?: KeptPlace
       lastActive: patch.lastActive ?? r.lastActive,
       place: patch.place ?? r.place,
       lockMs: patch.lockMs ?? r.lockMs,
+      inputs: patch.inputs ? { version: APP_VERSION, values: patch.inputs } : r.inputs,
     });
   });
 }
@@ -187,7 +203,7 @@ export function restoreKeptSession(now = Date.now()): Promise<KeptSession | null
     }
     try {
       const raw = new Uint8Array(await subtle().decrypt({ name: 'AES-GCM', iv: r.iv as BufferSource, additionalData: boundTo(r.walletId) }, wrap, r.sealed));
-      return { walletId: r.walletId, vaultKey: await importVaultKey(raw, r.kdf), place: r.place };
+      return { walletId: r.walletId, vaultKey: await importVaultKey(raw, r.kdf), place: r.place, inputs: readKeptInputs(r.inputs) };
     } catch {
       await dropAll();
       return null;
@@ -231,4 +247,23 @@ export function landingScreen(place: KeptPlace | null): Screen {
   const land = NOT_RESTORED.has(place.screen) ? TAB_SCREEN[place.tab] : place.screen;
   // A place kept before its section was switched off is no longer a way in.
   return isScreenOn(land) ? land : 'home';
+}
+
+/** A place a restored session may stand on, or walk back through. */
+function standsAlone(screen: Screen): boolean {
+  return (
+    screen !== 'boot' && isScreenOn(screen) && !AUTH_SCREENS.includes(screen) && !NOT_RESTORED.has(screen) && !SCREENS[screen].terminal
+  );
+}
+
+/**
+ * Where a restored session lands, whole: the screen (`landingScreen`), its step when the kept
+ * screen itself is the landing, and the places behind it that can be walked back to — a place
+ * that needed a flow's passing data is skipped, the rest kept in order.
+ */
+export function landingPlace(place: KeptPlace | null): { screen: Screen; step?: string; stack: NavPlace[] } {
+  const screen = landingScreen(place);
+  if (!place || screen !== place.screen) return { screen, stack: [] };
+  const stack = (place.path ?? []).filter((p) => standsAlone(p.screen));
+  return place.step === undefined ? { screen, stack } : { screen, step: place.step, stack };
 }

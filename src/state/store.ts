@@ -89,7 +89,16 @@ import { FIAT_DECIMALS, fromMinorUnits, toMinorUnitsBig } from '@/lib/amount';
 import { createExclusiveRunner, type ExclusiveRunner } from '@/lib/exclusive';
 import { recoveryShortfall, sendableAssets, spendableCeiling } from '@/lib/balances';
 import { AUTO_LOCK_CHECK_MS, type AutoLockMs } from '@/constants/app';
-import { dropKeptSession, keepSession, landingScreen, restoreKeptSession, touchKeptSession } from '@/lib/sessionKeep';
+import { dropKeptSession, keepSession, landingPlace, restoreKeptSession, touchKeptSession } from '@/lib/sessionKeep';
+import {
+  dropFirstRun,
+  enterablePath,
+  keepFirstRun,
+  keepablePath,
+  landingPath,
+  restoreFirstRun,
+  type FirstRun,
+} from '@/lib/onboardingKeep';
 import { readTracked, toTrackedToken, tokensToRead, withToken, withoutToken, writeTracked, type TrackedTokens } from '@/lib/trackedTokens';
 import { networkDefOn, networkNameOn, testnetAddress } from '@/lib/testnets';
 import { RECOVERY_PROOF_TTL_MS } from '@/constants/recovery';
@@ -97,6 +106,7 @@ import { retryOnNetworkError } from '@/lib/retryNetwork';
 import { CROSS_CHAIN_SLIPPAGE_BPS } from '@/constants/swap';
 import {
   fileBackupRecovery,
+  needsEmailDoor,
   newRecoveryKey,
   pickRecoveryPrimary,
   signInBackups,
@@ -117,8 +127,8 @@ import type { ChainExportKeys } from '@/lib/chainKeys';
 import type { ChainHoldings, NetworkHoldings } from '@/lib/portfolio';
 import { SCREENS, backTarget, canEnter, isScreenOn, type BackContext, type Screen, type Tab } from '@/lib/screens';
 import { NAV_SESSION, navState, planSync, readNavState, type NavPlace } from '@/lib/navHistory';
-import { forgetKeptInput, forgetKeptInputs } from '@/lib/keptInputs';
-import { KEPT_INPUT } from '@/constants/keptInputs';
+import { forgetKeptInput, forgetKeptInputs, keepInput, keptInput, onKeptInputsChange } from '@/lib/keptInputs';
+import { FIRST_RUN_INPUTS, KEPT_INPUT, SESSION_INPUTS } from '@/constants/keptInputs';
 import type { EasyRecoveryLink, EasyRecoveryPayload } from '@/lib/easyRecovery';
 import { useEasyRecovery, type EasyRecoveryClaimFailure } from '@/state/useEasyRecovery';
 import { MOUSE_NAV_GRACE_MS, NAV_REWIND_TIMEOUT_MS } from '@/constants/ui';
@@ -132,7 +142,7 @@ import { AFTER_OPERATION_REREAD_MS } from '@/constants/home';
 import { useQueryValue } from '@/hooks/useQuery';
 import { useDeviceAuth } from '@/state/useDeviceAuth';
 import { usePasskey } from '@/state/usePasskey';
-import { finishSignIn, replaceBackup as storeBackupBox } from '@/lib/signIn';
+import { finishSignIn, loadSignInCode, replaceBackup as storeBackupBox } from '@/lib/signIn';
 import { ApiRequestError } from '@/lib/apiError';
 import {
   BackupPasskeyError,
@@ -955,6 +965,16 @@ export function useWalletStore() {
   const [verifyFilled, setVerifyFilled] = useState<Record<number, string>>({});
   const [verifyBank, setVerifyBank] = useState<string[]>([]);
 
+  /**
+   * The first run kept across a closed popup (lib/onboardingKeep.ts). `draftMadeRef`: the draft's
+   * phrase was generated HERE — only such a phrase is kept, never one typed or received. The two
+   * clocks are when the profile's code was sent and when a finished sign-in's token expires,
+   * each tagged with the token it belongs to.
+   */
+  const draftMadeRef = useRef(false);
+  const emailCodeAtRef = useRef<{ token: string; at: number } | null>(null);
+  const signInExpiryRef = useRef<{ token: string; expiresAt: number } | null>(null);
+
   // money flows
   const [send, setSend] = useState<SendDraft>(emptySendDraft);
   const [selectedAsset, setSelectedAsset] = useState<string>('XLM');
@@ -1143,11 +1163,14 @@ export function useWalletStore() {
         try {
           await openWalletBox(active, kept.vaultKey);
           await openSession(active, kept.vaultKey);
-          const land = landingScreen(kept.place);
-          // Arriving, not navigating: nothing behind it but the screen's own way back.
-          stackRef.current = [];
-          screenRef.current = land;
-          setScreen(land);
+          // Arriving on the step it was on, with the places behind it (sessionKeep's
+          // `landingPlace`), and what its screens had chosen.
+          const land = landingPlace(kept.place);
+          for (const [key, value] of Object.entries(kept.inputs)) keepInput(key, value);
+          stackRef.current = land.stack;
+          screenRef.current = land.screen;
+          setStepPlace(land.step === undefined ? null : { screen: land.screen, step: land.step });
+          setScreen(land.screen);
           if (kept.place) setTab(kept.place.tab);
           return;
         } catch {
@@ -1155,6 +1178,71 @@ export function useWalletStore() {
         }
       } else if (kept) {
         void dropKeptSession().catch(() => {});
+      }
+      // A first run comes back as it was, on the step it was on (lib/onboardingKeep.ts): the
+      // popup closes behind whoever reads a code in their inbox, signs in on the provider's tab
+      // or goes for a pen to write the words. Everything is awaited first, so the drafts and the
+      // screen land in one render.
+      const run = list.length === 0 ? await restoreFirstRun().catch(() => null) : null;
+      if (run) {
+        const d = run.draft;
+        let account: DerivedAccount | null = null;
+        if (d.phrase) {
+          try {
+            account = await (await walletLib()).accountFromMnemonic(d.phrase);
+          } catch {
+            account = null;
+          }
+        }
+        const hasCode = (await loadSignInCode().catch(() => null)) !== null;
+        const ctx: BackContext = {
+          hasSession: false,
+          tab: 'home',
+          addingWallet: false,
+          hasDraftMnemonic: !!account,
+          hasSignInDraft: !!d.signIn,
+          hasDraftAccount: !!account,
+          hasWallets: false,
+        };
+        const path = landingPath(enterablePath(run.path, ctx), hasCode);
+        if (path) {
+          if (account && d.phrase) {
+            draftMadeRef.current = true;
+            setDraftMnemonic(d.phrase);
+            setDraftAccount(account);
+            setDraftHasMnemonic(true);
+            if (d.verify) {
+              setVerifyTargets(d.verify.targets);
+              setVerifyFilled(d.verify.filled);
+              setVerifyBank(d.verify.bank);
+            }
+          }
+          if (d.profile) {
+            setDraftName(d.profile.name);
+            setDraftBirthdate(d.profile.birthdate);
+            setDraftEmail(d.profile.email);
+            setDraftGender(d.profile.gender);
+            setDraftMetricsOptIn(d.profile.metricsOptIn);
+            setDraftPromoOptIn(d.profile.promoOptIn);
+          }
+          if (d.emailCode) {
+            emailCodeAtRef.current = { token: d.emailCode.claimToken, at: d.emailCode.at };
+            setProfileEmailCode({ email: d.emailCode.email, claimToken: d.emailCode.claimToken });
+          }
+          if (d.emailProof) setProfileEmailProof(d.emailProof);
+          if (d.signIn) {
+            signInExpiryRef.current = { token: d.signIn.ready.sessionToken, expiresAt: d.signIn.expiresAt };
+            // Replacing a backup is an acknowledgement that gives something up: asked again.
+            setSignInDraft({ ready: d.signIn.ready, purpose: 'onboarding', replace: false });
+          }
+          for (const [key, value] of Object.entries(d.inputs)) keepInput(key, value);
+          const here = path[path.length - 1];
+          stackRef.current = path.slice(0, -1);
+          screenRef.current = here.screen;
+          setStepPlace(here.step === undefined ? null : here);
+          setScreen(here.screen);
+          return;
+        }
       }
       setScreen(list.length > 0 ? 'unlock' : 'welcome');
     })();
@@ -1284,6 +1372,7 @@ export function useWalletStore() {
     const { createMnemonic, accountFromMnemonic } = await walletLib();
     const mnemonic = createMnemonic();
     const acc = await accountFromMnemonic(mnemonic);
+    draftMadeRef.current = true;
     setDraftMnemonic(mnemonic);
     setDraftAccount(acc);
     setDraftHasMnemonic(true);
@@ -1372,6 +1461,7 @@ export function useWalletStore() {
     try {
       const { importAccount } = await walletLib();
       const { account: acc, mnemonic } = await importAccount(text);
+      draftMadeRef.current = false;
       setDraftAccount(acc);
       setDraftMnemonic(mnemonic ?? '');
       setDraftHasMnemonic(!!mnemonic);
@@ -1523,6 +1613,68 @@ export function useWalletStore() {
     if (entry) setMetaState((cur) => (cur?.id === id ? entry : cur));
   }, []);
 
+  /**
+   * The backup's email door, turned on without asking (the user's call, 2026-12-09: a sign-in
+   * protects the account by itself, and the person is never asked about it again). Sign-ins
+   * and restores file it as they go; this catches every backed-up wallet on the device still
+   * without one (`needsEmailDoor`: a sign-in whose recovery servers did not answer, a backup
+   * made before the door existed) the next time the device opens with what seals a backup —
+   * the typed password, or the passkey and the password it holds. Re-sealing gives the backup
+   * exactly those doors plus the email one, as turning it on by hand always did
+   * (`enableBackupRecovery`).
+   *
+   * Quiet and best effort: nothing is shown, a failure is reported and changes nothing, and
+   * the next unlock tries again. One run at a time, and none past a lock: the epoch is checked
+   * before each wallet's key is used and before its box goes up. It takes ownership of the
+   * passkey secret in `doors` and wipes it when done.
+   */
+  const protectingBackupsRef = useRef(false);
+  const protectBackupsQuietly = useCallback(
+    async (doors: BackupDoors, vaultKey: VaultKey, epoch: number): Promise<void> => {
+      if (protectingBackupsRef.current) {
+        doors.passkey?.secret.fill(0);
+        return;
+      }
+      protectingBackupsRef.current = true;
+      try {
+        const pending = (await listWallets()).filter(needsEmailDoor);
+        if (!pending.length || !(await recoveryReachable(network))) return;
+        for (const w of pending) {
+          if (epoch !== sessionEpochRef.current) return;
+          try {
+            const email = w.email.trim();
+            const vaulted = await openVault(w.id, vaultKey);
+            const recovery = await fileRecovery(vaulted.secret, w.publicKey, email);
+            if (!recovery) continue;
+            let box: string;
+            try {
+              box = await sealBackup(vaulted, { ...doors, recovery }, w.publicKey, w.rekey?.passphrase);
+            } finally {
+              recovery.fill(0);
+            }
+            if (epoch !== sessionEpochRef.current) return;
+            await storeBackupBox({
+              secret: vaulted.secret,
+              box,
+              account: w.publicKey,
+              network: w.rekey ? ledgerName(w.rekey.passphrase) : null,
+              accessKey: await warmPublicKey(networkEnv(network)),
+            });
+            await noteBackupRecovery(w.id, email);
+          } catch (e) {
+            reportError(EVENT.backupUpdateFailed, e);
+          }
+        }
+      } catch (e) {
+        reportError(EVENT.backupUpdateFailed, e);
+      } finally {
+        protectingBackupsRef.current = false;
+        doors.passkey?.secret.fill(0);
+      }
+    },
+    [network, fileRecovery, noteBackupRecovery],
+  );
+
   const restoreOtherBackups = useCallback(
     async (input: {
       ready: SignInReady;
@@ -1572,8 +1724,9 @@ export function useWalletStore() {
           if (!entry.cloudBackup) await updateWalletMeta(entry.id, { cloudBackup: true });
           await saveCosmosPay(entry.id, input.account, input.vk);
           restored += 1;
-          // Its door survives the reset, so the wallet records the inbox that opens it.
-          if (recovery) await noteBackupRecovery(entry.id, identity.email);
+          // A box with the email door, opened by it or by the password, keeps it: the wallet
+          // records the inbox that opens it, or Home would offer a door that is already there.
+          if (recovery || backupDoors(b.box).recovery) await noteBackupRecovery(entry.id, identity.email);
           if (reset) {
             // Best-effort like the upgrade below: a failure leaves the box under the forgotten
             // password, and its recovery door — the halves are untouched — still opens it.
@@ -1925,8 +2078,16 @@ export function useWalletStore() {
      * passkey door (`unlockWithPasskey`), and one that does not open the vault is a stale
      * door, not a typo — the line shown has to say which.
      */
-    async (password: string, via: 'password' | 'passkey' = 'password'): Promise<UnlockResult> => {
-      if (unlockInFlight.current) return { ok: false, reason: 'busy' };
+    async (
+      password: string,
+      via: 'password' | 'passkey' = 'password',
+      /** What seals this device's backups, for `protectBackupsQuietly`; owned from here on. */
+      sealingDoors?: BackupDoors,
+    ): Promise<UnlockResult> => {
+      if (unlockInFlight.current) {
+        sealingDoors?.passkey?.secret.fill(0);
+        return { ok: false, reason: 'busy' };
+      }
       unlockInFlight.current = true;
       setBusy(true);
       try {
@@ -1951,6 +2112,12 @@ export function useWalletStore() {
         const vaultKey = await convergeSeals(password, opened.vaultKey);
         await openSession(opened.entry, vaultKey);
         report(EVENT.unlockOk, { category: 'auth', props: { method: via } });
+        // A typed password seals a backup only on a password device: on a passkey device
+        // (its "use password" link) a box sealed with it alone would drop the passkey door,
+        // so that device waits for its passkey.
+        const doors = sealingDoors ?? (passkey.passkeyUnlock ? undefined : { password });
+        sealingDoors = undefined;
+        if (doors) void protectBackupsQuietly(doors, vaultKey, sessionEpochRef.current);
         return { ok: true };
       } catch (e) {
         // By CLASS, never by the rendered line: `errLine` is translated copy, so a feed
@@ -1964,11 +2131,12 @@ export function useWalletStore() {
         // same reason, and acts on it harder: there, "wrong" costs the user an enrolment.
         return { ok: false, reason: e instanceof WrongPasswordError ? 'wrong' : 'other' };
       } finally {
+        sealingDoors?.passkey?.secret.fill(0);
         unlockInFlight.current = false;
         setBusy(false);
       }
     },
-    [flash, claimAttempt, forgetAttempt, openSession, errLine, t],
+    [flash, claimAttempt, forgetAttempt, openSession, protectBackupsQuietly, passkey.passkeyUnlock, errLine, t],
   );
 
   /**
@@ -2151,8 +2319,11 @@ export function useWalletStore() {
   // Where the person is, so a restore lands there. After the keep above in the same commit,
   // and the module runs one operation at a time, so the first place lands on the new record.
   useEffect(() => {
-    if (rawSession && screen !== 'boot') void touchKeptSession({ place: { screen, tab } }).catch(() => {});
-  }, [rawSession, screen, tab]);
+    if (!rawSession || screen === 'boot') return;
+    const step = stepPlaceRef.current?.screen === screen ? stepPlaceRef.current.step : undefined;
+    const place = { screen, tab, path: stackRef.current, ...(step === undefined ? {} : { step }) };
+    void touchKeptSession({ place }).catch(() => {});
+  }, [rawSession, screen, tab, navStep]);
 
   /** The idle auto-lock the person chose, applied to the kept session too. */
   const setAutoLock = useCallback(
@@ -2327,6 +2498,7 @@ export function useWalletStore() {
   const prepareNewWallet = useCallback(async (): Promise<void> => {
     const { createMnemonic, accountFromMnemonic } = await walletLib();
     const mnemonic = createMnemonic();
+    draftMadeRef.current = true;
     setDraftAccount(await accountFromMnemonic(mnemonic));
     setDraftMnemonic(mnemonic);
     setDraftHasMnemonic(true);
@@ -2337,6 +2509,7 @@ export function useWalletStore() {
       try {
         const { importAccount } = await walletLib();
         const { account: acc, mnemonic } = await importAccount(text);
+        draftMadeRef.current = false;
         setDraftAccount(acc);
         setDraftMnemonic(mnemonic ?? '');
         setDraftHasMnemonic(!!mnemonic);
@@ -6525,8 +6698,14 @@ export function useWalletStore() {
       flashPasskey(e);
       return false;
     }
+    // The backup's passkey door rides along for `protectBackupsQuietly`, as a copy: the
+    // sheet's secrets are wiped here as always, and the copy by whoever ends up holding it.
+    const doors: BackupDoors = {
+      password: opened.password,
+      passkey: { id: opened.secrets.credentialId, secret: opened.secrets.backup.slice() },
+    };
     wipePasskeySecrets(opened.secrets);
-    return (await unlock(opened.password, 'passkey')).ok;
+    return (await unlock(opened.password, 'passkey', doors)).ok;
   }, [unlock, flashPasskey]);
 
   /**
@@ -7371,13 +7550,11 @@ export function useWalletStore() {
           // An email-recovery door for a backup that has none, on the SAME data key — so a
           // passkey door another device filed survives. Best effort, like the upgrades above:
           // a box this cannot extend (a v3 one with a passkey door) keeps the doors it has.
-          let recoveryFiled = false;
           if (!backupDoors(upgradedBox ?? backup.box).recovery) {
             const recovery = await fileRecovery(secret.secret, backup.stellarAddress, draft.ready.identity.email);
             if (recovery) {
               try {
                 upgradedBox = await addRecoveryDoor(upgradedBox ?? backup.box, password, recovery);
-                recoveryFiled = true;
               } catch (e) {
                 reportError(EVENT.backupUpdateFailed, e);
               } finally {
@@ -7422,7 +7599,11 @@ export function useWalletStore() {
             consents,
             epoch,
           });
-          if (entry && recoveryFiled) await noteBackupRecovery(entry.id, draft.ready.identity.email);
+          // Recorded whenever the backup that ends up on the server has the door, filed just now
+          // or by an earlier device: a door left unrecorded is one Home would ask for again.
+          if (entry && backupDoors(upgradedBox ?? backup.box).recovery) {
+            await noteBackupRecovery(entry.id, draft.ready.identity.email);
+          }
           report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, passkey: !!door } });
           await restoreOtherBackups({
             ready: draft.ready,
@@ -7568,6 +7749,9 @@ export function useWalletStore() {
             consents,
             epoch,
           });
+          // The door that just opened the backup stays on it (both re-seals keep it), so the
+          // wallet records its inbox like every restore does.
+          if (entry) await noteBackupRecovery(entry.id, draft.ready.identity.email);
           report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, emailRecovery: true } });
           // The rest of this inbox's backups, each with its own key and given the same new
           // password: the forgotten one sealed all of them, not just the newest. Not on a
@@ -7611,6 +7795,7 @@ export function useWalletStore() {
       landSignedInWallet,
       restoreOtherBackups,
       settleSignIn,
+      noteBackupRecovery,
       errLine,
       flash,
       t,
@@ -7698,7 +7883,10 @@ export function useWalletStore() {
           consents,
           epoch,
         });
-        if (entry && passkeyBox) await noteBackupRecovery(entry.id, draft.ready.identity.email);
+        // Filed just now or by an earlier device, as in the password restore.
+        if (entry && backupDoors(passkeyBox ?? backup.box).recovery) {
+          await noteBackupRecovery(entry.id, draft.ready.identity.email);
+        }
         report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, passkey: true } });
         await restoreOtherBackups({
           ready: draft.ready,
@@ -7982,7 +8170,10 @@ export function useWalletStore() {
     const h = window.history;
     const depth = histDepthRef.current;
     if (depth === null) {
-      h.replaceState(navState(NAV_SESSION, path), '');
+      // This page load's first path: one entry per place, so the browser's back walks a first
+      // run restored on its step (lib/onboardingKeep.ts) as it walked it before the popup closed.
+      h.replaceState(navState(NAV_SESSION, path.slice(0, 1)), '');
+      for (let i = 1; i < path.length; i++) h.pushState(navState(NAV_SESSION, path.slice(0, i + 1)), '');
       histDepthRef.current = path.length - 1;
       return;
     }
@@ -8020,6 +8211,128 @@ export function useWalletStore() {
     }
     syncHistory([...stackRef.current, navStep === undefined ? { screen } : { screen, step: navStep }]);
   }, [screen, navStep, syncHistory]);
+
+  /*
+   * The first run, kept as it is after every change, so a closed popup or a reload opens it
+   * again as it was (lib/onboardingKeep.ts). Only before any wallet is on the device: a session,
+   * a wallet to unlock, or Welcome again ends it and drops what was kept.
+   *
+   * `firstRunNow` is re-made every render, so the write reads this render's drafts; it is called
+   * from a timer, never during a render (a kept input changes inside a state updater). It stays
+   * idle until the first render after boot, so the restore's own writes cannot overwrite the
+   * record with the empty drafts of the boot render.
+   */
+  const firstRunLiveRef = useRef(false);
+  const firstRunOnDiskRef = useRef(true);
+  const firstRunNow = useRef<() => FirstRun | 'drop' | 'skip'>(() => 'skip');
+  firstRunNow.current = () => {
+    if (!firstRunLiveRef.current || screenRef.current === 'boot') return 'skip';
+    if (rawSession || wallets.length > 0) return 'drop';
+    const path = keepablePath([...stackRef.current, placeNow()]);
+    if (path.length === 0) return 'drop';
+    const now = Date.now();
+    const phrase = draftMadeRef.current && draftHasMnemonic && draftMnemonic ? draftMnemonic : null;
+    if (profileEmailCode && emailCodeAtRef.current?.token !== profileEmailCode.claimToken) {
+      emailCodeAtRef.current = { token: profileEmailCode.claimToken, at: now };
+    }
+    const ready = signInDraft?.purpose === 'onboarding' ? signInDraft.ready : null;
+    if (ready && signInExpiryRef.current?.token !== ready.sessionToken) {
+      signInExpiryRef.current = { token: ready.sessionToken, expiresAt: now + ready.expiresInSeconds * 1000 };
+    }
+    const hasProfile = !!(draftName || draftBirthdate || draftEmail || draftGender || draftMetricsOptIn || draftPromoOptIn);
+    const inputs: Record<string, unknown> = {};
+    for (const key of FIRST_RUN_INPUTS) {
+      const value = keptInput(key);
+      if (value !== undefined) inputs[key] = value;
+    }
+    return {
+      path,
+      draft: {
+        phrase,
+        verify: phrase && verifyTargets.length > 0 ? { targets: verifyTargets, filled: verifyFilled, bank: verifyBank } : null,
+        profile: hasProfile
+          ? {
+              name: draftName,
+              birthdate: draftBirthdate,
+              email: draftEmail,
+              gender: draftGender,
+              metricsOptIn: draftMetricsOptIn,
+              promoOptIn: draftPromoOptIn,
+            }
+          : null,
+        emailCode:
+          profileEmailCode && emailCodeAtRef.current ? { ...profileEmailCode, at: emailCodeAtRef.current.at } : null,
+        emailProof: profileEmailProof,
+        signIn: ready && signInExpiryRef.current ? { ready, expiresAt: signInExpiryRef.current.expiresAt } : null,
+        inputs,
+      },
+    };
+  };
+  const firstRunTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistFirstRun = useCallback(() => {
+    if (firstRunTimer.current !== null) return;
+    firstRunTimer.current = setTimeout(() => {
+      firstRunTimer.current = null;
+      const plan = firstRunNow.current();
+      if (plan === 'skip') return;
+      if (plan === 'drop') {
+        if (!firstRunOnDiskRef.current) return;
+        firstRunOnDiskRef.current = false;
+        void dropFirstRun().catch(() => {});
+        return;
+      }
+      firstRunOnDiskRef.current = true;
+      void keepFirstRun(plan).catch(() => {});
+    }, 0);
+  }, []);
+  useEffect(() => {
+    if (screen === 'boot') return;
+    firstRunLiveRef.current = true;
+    persistFirstRun();
+  }, [
+    screen,
+    navStep,
+    rawSession,
+    wallets.length,
+    draftMnemonic,
+    draftHasMnemonic,
+    verifyTargets,
+    verifyFilled,
+    verifyBank,
+    draftName,
+    draftBirthdate,
+    draftEmail,
+    draftGender,
+    draftMetricsOptIn,
+    draftPromoOptIn,
+    profileEmailCode,
+    profileEmailProof,
+    signInDraft,
+    persistFirstRun,
+  ]);
+  // A kept input changed: the first run keeps its own, an open session its screens' — on a
+  // timer, since the change is announced from inside a state updater.
+  const sessionInputsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistSessionInputs = useCallback(() => {
+    if (sessionInputsTimer.current !== null) return;
+    sessionInputsTimer.current = setTimeout(() => {
+      sessionInputsTimer.current = null;
+      if (!keptRef.current) return;
+      const inputs: Record<string, unknown> = {};
+      for (const key of SESSION_INPUTS) {
+        const value = keptInput(key);
+        if (value !== undefined) inputs[key] = value;
+      }
+      void touchKeptSession({ inputs }).catch(() => {});
+    }, 0);
+  }, []);
+  useEffect(() => {
+    onKeptInputsChange(() => {
+      persistFirstRun();
+      persistSessionInputs();
+    });
+    return () => onKeptInputsChange(null);
+  }, [persistFirstRun, persistSessionInputs]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {

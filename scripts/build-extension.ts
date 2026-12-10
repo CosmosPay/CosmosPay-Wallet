@@ -370,8 +370,11 @@ const manifest = {
   background: TARGET === 'firefox' ? { scripts: ['sw.js'] } : { service_worker: 'sw.js' },
   // storage: SW <-> approval-window public "mirror" (address + network + approved origins).
   // clipboardRead: paste a QR image straight from the clipboard in the scanner.
+  //   It also lets the wallet find a site's WalletConnect link the person copied (lib/wcAutoLink.ts).
+  // activeTab: read the WalletConnect QR on the tab the wallet's icon was clicked over
+  //   (lib/screenQr.ts); no install warning, and no tab the person did not point it at.
   // sidePanel (Chrome-only permission): the wallet as a persistent side panel.
-  permissions: ['storage', 'clipboardRead', ...(TARGET === 'chrome' ? ['sidePanel'] : [])],
+  permissions: ['storage', 'clipboardRead', 'activeTab', ...(TARGET === 'chrome' ? ['sidePanel'] : [])],
   // Address bar: `pay <web+stellar:…>` hands a SEP-7 link straight to the wallet.
   omnibox: { keyword: 'pay' },
   // Sidebar mode — same app at full viewport (sidepanel.html). Chrome exposes it in

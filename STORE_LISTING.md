@@ -189,7 +189,12 @@ The wallet can be used as a side panel instead of the action popup; the user tog
 
 **clipboardRead**
 ```
-Lets the QR scanner decode a payment QR image pasted from the clipboard (user-initiated button or Ctrl+V) when the camera is unavailable. Clipboard is only read at that explicit user action; nothing is monitored in the background.
+Lets the QR scanner decode a payment QR image pasted from the clipboard (user-initiated button or Ctrl+V) when the camera is unavailable. While the wallet is open, unlocked and in focus (the popup, or the side panel once the user clicks into it), it also reads the clipboard's text to find a WalletConnect link (wc:…) they copied from a site, so they do not have to paste it; the site is only connected after the user approves it on the next screen. Any other text is ignored and never stored or sent. Nothing is read in the background while the wallet is closed.
+```
+
+**activeTab**
+```
+When the user clicks the wallet's toolbar icon on a site that shows a WalletConnect QR code, the wallet captures that tab once and decodes the QR on the device, so the user can connect the site without a phone camera. The capture is never stored, shown or sent; only the QR's text is used, and the site is only connected after the user approves it. No other tab can be read.
 ```
 
 **omnibox**
@@ -199,7 +204,7 @@ Registers the "pay" keyword so users can paste a web+stellar: (SEP-7) payment li
 
 **Content scripts on http/https (all sites)**
 ```
-Injects the wallet's providers so any dapp can find it: window.cosmosWallet for Stellar dapps and an EIP-1193 provider (announced with EIP-6963) for EVM dapps. The content script is a message bridge only: every request that reveals an address or needs a signature is routed to an extension-owned approval window where the user explicitly reviews and confirms. It never reads or modifies page content.
+Injects the wallet's providers so any dapp can find it: window.cosmosWallet for Stellar dapps and an EIP-1193 provider (announced with EIP-6963) for EVM dapps. The content script is a message bridge: every request that reveals an address or needs a signature is routed to an extension-owned approval window where the user explicitly reviews and confirms. It never modifies page content. It reads the page for one purpose only: while the wallet is open and unlocked, the wallet asks the active tab for a WalletConnect code, and the content script answers with the wc: links on the page and the square pictures in view (where a QR code would be). The wallet decodes them on the device; no other page text is read, nothing is stored or sent, and the site is only connected after the user approves it.
 ```
 
 **Host permissions (public network nodes, price feed, Cosmos Pay backend)**

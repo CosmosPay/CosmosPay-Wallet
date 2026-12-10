@@ -37,7 +37,7 @@ import { walletApiBase } from '@/lib/endpoints';
 import { tNow } from '@/lib/i18n';
 import { newPkce } from '@/lib/pkce';
 import { storageGet, storageRemove, storageSet } from '@/lib/storage';
-import { isHttpsUrl } from '@/lib/validate';
+import { isEmail, isHttpsUrl } from '@/lib/validate';
 import {
   putBackup,
   signInAuthorize,
@@ -48,10 +48,16 @@ import {
   type SignInFinish,
 } from '@/lib/cosmospay';
 import {
+  SIGN_IN_CLAIM_TOKEN_MAX,
+  SIGN_IN_CODE_KEEP_MS,
+  SIGN_IN_CODE_KEY,
   SIGN_IN_HANDSHAKE_KEY,
   SIGN_IN_POLL_INTERVAL_MS,
   SIGN_IN_POLL_TIMEOUT_MS,
+  SIGN_IN_PROVIDERS,
   SIGN_IN_RETURN_REFUSED,
+  type SignInMethod,
+  type SignInPendingCode,
   type SignInProvider,
 } from '@/constants/signIn';
 
@@ -169,6 +175,50 @@ export async function loadSignInHandshake(now = Date.now()): Promise<SignInHands
 
 export async function clearSignInHandshake(): Promise<void> {
   await storageRemove(SIGN_IN_HANDSHAKE_KEY);
+}
+
+/* ------------------------------ pending code ----------------------------- */
+
+const SIGN_IN_METHODS: readonly SignInMethod[] = [...SIGN_IN_PROVIDERS, 'email'];
+
+/**
+ * A pending code as kept on disk, or null for anything this build did not write: a claim token
+ * that is not a bounded string, an address that is not one, a method it does not know, a time
+ * that is not a number.
+ */
+export function readKeptSignInCode(raw: string | null, now = Date.now()): SignInPendingCode | null {
+  if (!raw) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const { claimToken, email, via, at } = r;
+  if (typeof claimToken !== 'string' || !claimToken || claimToken.length > SIGN_IN_CLAIM_TOKEN_MAX) return null;
+  if (typeof email !== 'string' || !isEmail(email)) return null;
+  if (typeof via !== 'string' || !SIGN_IN_METHODS.includes(via as SignInMethod)) return null;
+  if (typeof at !== 'number' || !Number.isFinite(at) || at > now || now - at > SIGN_IN_CODE_KEEP_MS) return null;
+  return { claimToken, email, via: via as SignInMethod };
+}
+
+/** Keep the code the server is waiting for, so a closed popup can still take it. */
+export async function saveSignInCode(code: SignInPendingCode, now = Date.now()): Promise<void> {
+  await storageSet(SIGN_IN_CODE_KEY, JSON.stringify({ ...code, at: now }));
+}
+
+/** The pending code a closed popup left behind, or null — a stale or malformed one is dropped. */
+export async function loadSignInCode(now = Date.now()): Promise<SignInPendingCode | null> {
+  const raw = await storageGet(SIGN_IN_CODE_KEY);
+  const code = readKeptSignInCode(raw, now);
+  if (raw && !code) await clearSignInCode();
+  return code;
+}
+
+export async function clearSignInCode(): Promise<void> {
+  await storageRemove(SIGN_IN_CODE_KEY);
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

@@ -61,3 +61,42 @@ export const WC_QUEUE_MAX = 20;
  * sessions themselves (IndexedDB, its own prefix).
  */
 export const WC_BINDINGS_KEY = 'cosmos.wc.bindings';
+
+/**
+ * The `wc:` links the wallet already acted on, by pairing topic, each until its link expires
+ * (`lib/wcAutoLink.ts`): a link still on the clipboard or still on the page is not offered twice.
+ */
+export const WC_SEEN_LINKS_KEY = 'cosmos.wc.seenLinks';
+
+/** How long a seen link without its own expiry is remembered (the SDK's proposal lifetime). */
+export const WC_LINK_DEFAULT_TTL_MS = 5 * 60 * 1000;
+
+/** At most this many seen links are remembered; the oldest go first. */
+export const WC_SEEN_LINKS_MAX = 50;
+
+/** Between two automatic looks for a link (the extension's focus events can come in bursts). */
+export const WC_AUTO_LOOK_GAP_MS = 2000;
+
+/**
+ * How long a pairing waits for the site's proposal. A relay that refuses the wallet's origin
+ * (a project allowlist without it) never errors back, so without a limit the wallet waited in
+ * silence; past it the person is told, and the link can be tried again.
+ */
+export const WC_PROPOSAL_WAIT_MS = 20_000;
+
+/**
+ * While the extension is open and unlocked it looks at the active tab again this often: a site
+ * shows its QR after a click on the site, which a side panel beside it never hears about.
+ */
+export const WC_AUTO_LOOK_POLL_MS = 3000;
+
+/**
+ * The message the wallet sends the active tab's content script for the codes on its page, and
+ * how many pictures one answer may carry. `extension-src/content.js` keeps its own copy of both
+ * (`WC_SCAN`, `SCAN_MAX_IMAGES`); `tests/unit/wcAutoLink.test.ts` keeps them equal.
+ */
+export const WC_SCAN_MESSAGE = 'cosmos.wc.scan';
+export const WC_SCAN_MAX_IMAGES = 6;
+
+/** A tab capture wider than this is scaled down before the QR search, to keep it quick. */
+export const WC_SCREEN_MAX_WIDTH = 2048;

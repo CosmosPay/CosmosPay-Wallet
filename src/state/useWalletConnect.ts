@@ -19,10 +19,14 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChainNet } from '@/constants/chains';
-import { WC_BINDINGS_KEY, WC_QUEUE_MAX } from '@/constants/walletConnect';
+import { WC_AUTO_LOOK_GAP_MS, WC_AUTO_LOOK_POLL_MS, WC_BINDINGS_KEY, WC_PROPOSAL_WAIT_MS, WC_QUEUE_MAX } from '@/constants/walletConnect';
 import { EVENT } from '@/constants/telemetry';
 import { storageGet, storageSet } from '@/lib/storage';
 import { reportError } from '@/lib/telemetry';
+import { buildKind } from '@/lib/platform';
+import { readText } from '@/lib/clipboard';
+import { readPageCodes, readTabQr } from '@/lib/screenQr';
+import { forgetWcLink, loadSeenWcLinks, rememberWcLink, wcLinkToOffer } from '@/lib/wcAutoLink';
 import {
   WC_ERR,
   WC_PROPOSAL_ERRORS,
@@ -152,6 +156,8 @@ export function useWalletConnect(d: WalletConnectDeps) {
   const bindingsRef = useRef<Record<string, WcBinding>>({});
   const [bindings, setBindings] = useState<Record<string, WcBinding>>({});
   const [pairing, setPairing] = useState(false);
+  // Settles the pairing under way when its site's proposal arrives (`wcPair` waits on it).
+  const proposalArrivedRef = useRef<(() => void) | null>(null);
   // Handlers registered once per unlock read the wallet as it is when an event arrives.
   const deps = useRef(d);
   deps.current = d;
@@ -202,6 +208,7 @@ export function useWalletConnect(d: WalletConnectDeps) {
         const { env, account } = deps.current;
         const p = ev.params;
         setPairing(false);
+        proposalArrivedRef.current?.();
         enqueue({
           kind: 'proposal',
           id: ev.id,
@@ -317,19 +324,86 @@ export function useWalletConnect(d: WalletConnectDeps) {
       return false;
     }
     if (!deps.current.active) return false;
+    // Pasted, scanned or found: a link acted on once is not offered again by the extension's look.
+    void rememberWcLink(parsed);
     setPairing(true);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       // Listening first: the site's proposal can arrive before `pair` resolves.
+      const arrived = new Promise<'proposal'>((r) => {
+        proposalArrivedRef.current = () => r('proposal');
+      });
+      const late = new Promise<'late'>((r) => {
+        timer = setTimeout(() => r('late'), WC_PROPOSAL_WAIT_MS);
+      });
       const kit = await attach();
-      await kit.pair({ uri: parsed.uri });
+      // Paired AND the proposal in, or the limit: a relay that refuses this origin never answers.
+      const outcome = await Promise.race([kit.pair({ uri: parsed.uri }).then(() => arrived), late]);
+      if (outcome === 'late') {
+        setPairing(false);
+        void forgetWcLink(parsed.topic);
+        flash(t('wc.noProposal'), 'err');
+        reportError(EVENT.walletConnectError, new Error('no proposal within the wait'), { where: 'pair' });
+        return false;
+      }
       return true;
     } catch (e) {
       setPairing(false);
+      void forgetWcLink(parsed.topic);
       flash(t('wc.pairFailed'), 'err');
       reportError(EVENT.walletConnectError, e, { where: 'pair' });
       return false;
+    } finally {
+      clearTimeout(timer);
+      proposalArrivedRef.current = null;
     }
   }, [attach]);
+
+  /*
+   * The extension finds a site's link by itself (`lib/wcAutoLink.ts`): when it opens, each time
+   * its window takes the focus back, and every `WC_AUTO_LOOK_POLL_MS` while it is in view (a side
+   * panel stays open beside the site, and the site shows its QR after a click there). It reads the
+   * clipboard, then the active tab's page through the content script, then a capture of the tab it
+   * was opened over. A live link it has not acted on goes to `wcPair`, and the proposal sheet asks
+   * the person as always. Never while a pairing or an answer is under way, and never more often
+   * than `WC_AUTO_LOOK_GAP_MS`.
+   */
+  useEffect(() => {
+    if (!d.enabled || !d.active || buildKind() !== 'ext') return;
+    let live = true;
+    let looking = false;
+    let last = 0;
+    // Names this window to the pages it asks, so a page sends each picture once.
+    const token = crypto.randomUUID();
+    const look = async () => {
+      if (looking || Date.now() - last < WC_AUTO_LOOK_GAP_MS || queueRef.current.length) return;
+      looking = true;
+      last = Date.now();
+      try {
+        const seen = await loadSeenWcLinks();
+        let link = wcLinkToOffer([await readText()], seen, Date.now());
+        if (!link) link = wcLinkToOffer(await readPageCodes(token), seen, Date.now());
+        if (!link) link = wcLinkToOffer(await readTabQr(), seen, Date.now());
+        if (!link || !live || !deps.current.active) return;
+        deps.current.flash(deps.current.t('wc.autoFound'), 'info');
+        await wcPair(link.uri);
+      } catch (e) {
+        reportError(EVENT.walletConnectError, e, { where: 'auto-link' });
+      } finally {
+        looking = false;
+      }
+    };
+    void look();
+    window.addEventListener('focus', look);
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') void look();
+    }, WC_AUTO_LOOK_POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(poll);
+      window.removeEventListener('focus', look);
+    };
+  }, [d.enabled, d.active, wcPair]);
 
   const proposalOf = (id: number) => queueRef.current.find((p): p is PendingProposal => p.kind === 'proposal' && p.id === id);
   const requestOf = (id: number) => queueRef.current.find((p): p is PendingRequest => p.kind === 'request' && p.id === id);
