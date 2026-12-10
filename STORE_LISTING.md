@@ -189,7 +189,12 @@ The wallet can be used as a side panel instead of the action popup; the user tog
 
 **clipboardRead**
 ```
-Lets the QR scanner decode a payment QR image pasted from the clipboard (user-initiated button or Ctrl+V) when the camera is unavailable. Clipboard is only read at that explicit user action; nothing is monitored in the background.
+Lets the QR scanner decode a payment QR image pasted from the clipboard (user-initiated button or Ctrl+V) when the camera is unavailable. While the wallet is open, unlocked and in focus (the popup, or the side panel once the user clicks into it), it also reads the clipboard's text to find a WalletConnect link (wc:…) they copied from a site, so they do not have to paste it; the site is only connected after the user approves it on the next screen. Any other text is ignored and never stored or sent. Nothing is read in the background while the wallet is closed.
+```
+
+**activeTab**
+```
+When the user clicks the wallet's toolbar icon on a site that shows a WalletConnect QR code, the wallet captures that tab once and decodes the QR on the device, so the user can connect the site without a phone camera. The capture is never stored, shown or sent; only the QR's text is used, and the site is only connected after the user approves it. No other tab can be read.
 ```
 
 **omnibox**
@@ -199,7 +204,7 @@ Registers the "pay" keyword so users can paste a web+stellar: (SEP-7) payment li
 
 **Content scripts on http/https (all sites)**
 ```
-Injects the wallet's providers so any dapp can find it: window.cosmosWallet for Stellar dapps and an EIP-1193 provider (announced with EIP-6963) for EVM dapps. The content script is a message bridge only: every request that reveals an address or needs a signature is routed to an extension-owned approval window where the user explicitly reviews and confirms. It never reads or modifies page content.
+Injects the wallet's providers so any dapp can find it: window.cosmosWallet for Stellar dapps and an EIP-1193 provider (announced with EIP-6963) for EVM dapps. The content script is a message bridge: every request that reveals an address or needs a signature is routed to an extension-owned approval window where the user explicitly reviews and confirms. It never modifies page content. It reads the page for one purpose only: while the wallet is open and unlocked, the wallet asks the active tab for a WalletConnect code, and the content script answers with the wc: links on the page and the square pictures in view (where a QR code would be). The wallet decodes them on the device; no other page text is read, nothing is stored or sent, and the site is only connected after the user approves it.
 ```
 
 **Host permissions (public network nodes, price feed, Cosmos Pay backend)**
@@ -218,11 +223,12 @@ No remote code is executed. All JavaScript ships inside the package; network req
 ## Data usage disclosures (Privacy tab)
 
 - Collects: **personally identifiable information**: the email address, required to create the wallet's Cosmos Pay account during setup (a code is sent to it, and the account links that email to the wallet's public address); legal name, date of birth, tax id, address and identity documents only if the user verifies their identity for bank transfers. **Financial and payment information**: public wallet addresses and the transactions the user submits to public networks; a bank account only if the user registers one for bank transfers.
-- Optional, off by default: anonymous usage metrics and promotional emails (explicit opt-in checkboxes at signup). The metrics consent is what enables **diagnostics**: error messages, screen names, request timings and the operations the user runs (asset code and amount, never the destination and never the memo), sent to the Cosmos Pay backend. It can be turned off again at any time in Settings → Privacy. A wallet with no Cosmos Pay account reports anonymously and without any address, amount or transaction hash at all.
+- On by default, can be turned off: usage metrics, which is what enables **diagnostics**. A new wallet's setup shows the box already checked and says it can be turned off in Settings; it can be unchecked right there, or turned off at any time in Settings → Privacy, which also drops anything still queued. An install set up before this default that never answered stays off. What is sent: error messages, screen names, request timings and the operations the user runs (asset code and amount, never the destination and never the memo), to the Cosmos Pay backend. A wallet with no Cosmos Pay account reports anonymously and without any address, amount or transaction hash at all. While diagnostics are on, a wallet with a Cosmos Pay account also registers its public addresses on Stellar, Solana, Monad and Arc with the Cosmos Pay backend, each proven by a signature of its own key, so the public on-chain activity of Cosmos Pay wallets (volume, active wallets) can be counted; only the addresses are sent, never a key. Turning diagnostics off stops further registrations; addresses already registered stay with the backend.
+- Optional, off by default: promotional emails (an explicit opt-in checkbox at signup).
 - Does NOT collect: browsing history, page content, location, or any credentials. Private keys and the recovery phrase leave the device only inside the encrypted backup, which only the user's own password or passkey opens.
 - Data is not sold nor transferred to third parties except as required to operate the service (public networks, price feed, Cosmos Pay backend).
 
-Firefox declares the same thing in the manifest (`DATA_COLLECTION` in `scripts/build-extension.ts`): the email as required, financial information and diagnostics as optional.
+Firefox declares the same thing in the manifest (`DATA_COLLECTION` in `scripts/build-extension.ts`): the email as required, financial information and diagnostics as optional — the address registration is part of diagnostics, so it is optional with them.
 
 ## Extra fields
 

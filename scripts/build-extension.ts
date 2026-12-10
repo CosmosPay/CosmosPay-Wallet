@@ -94,6 +94,9 @@ await cp(DIST, OUT, { recursive: true });
 // The per-language entry pages (`/wallet/en/` …, src/pages/[lang]/index.astro) are web links:
 // nothing in the extension opens them, and their inline island scripts are never externalised.
 for (const code of LANG_CODES) await rm(join(OUT, code), { recursive: true, force: true });
+// WalletConnect's universal link page (src/pages/wc.astro) is the web wallet's: an extension
+// is never opened by a link.
+await rm(join(OUT, 'wc'), { recursive: true, force: true });
 
 // What installs the WEB wallet on a phone (src/lib/installable.ts): the extension has its own
 // service worker and is installed from the store, so the manifest and the page's worker go.
@@ -275,10 +278,13 @@ for (const [code, l] of Object.entries(LOCALES)) {
  *   id, address and photographs of an identity document and the holder's face
  *   (`createReceiver`, `uploadKycDoc` in `src/lib/cosmospay.ts`).
  * - `financialAndPaymentInfo` — the same flow registers a bank account, and swaps,
- *   liquidity and payouts go through the gateway with amounts attached.
+ *   liquidity and payouts go through the gateway with amounts attached. While diagnostics are
+ *   on, a wallet with a Cosmos Pay account also registers its public Stellar, Solana, Monad
+ *   and Arc addresses (`src/lib/walletAddresses.ts`) — optional, behind the same switch.
  * - `technicalAndInteraction` — the diagnostics in `src/lib/telemetry.ts`: errors, screen
- *   views, request timings and the operations the wallet built, sent to Cosmos Pay once the
- *   person opts in (onboarding's consent or Settings → Privacy; off by default). It is the one
+ *   views, request timings and the operations the wallet built, sent to Cosmos Pay while the
+ *   person leaves it on (onboarding's box starts checked for a new wallet; Settings → Privacy
+ *   turns it off; an install that never answered stays off). It is the one
  *   value Firefox will not accept as required, which matches what it is. This line said
  *   "there is no analytics of any kind" after the diagnostics shipped, so the consent screen
  *   under-claimed — the failure this block exists to prevent.
@@ -370,8 +376,11 @@ const manifest = {
   background: TARGET === 'firefox' ? { scripts: ['sw.js'] } : { service_worker: 'sw.js' },
   // storage: SW <-> approval-window public "mirror" (address + network + approved origins).
   // clipboardRead: paste a QR image straight from the clipboard in the scanner.
+  //   It also lets the wallet find a site's WalletConnect link the person copied (lib/wcAutoLink.ts).
+  // activeTab: read the WalletConnect QR on the tab the wallet's icon was clicked over
+  //   (lib/screenQr.ts); no install warning, and no tab the person did not point it at.
   // sidePanel (Chrome-only permission): the wallet as a persistent side panel.
-  permissions: ['storage', 'clipboardRead', ...(TARGET === 'chrome' ? ['sidePanel'] : [])],
+  permissions: ['storage', 'clipboardRead', 'activeTab', ...(TARGET === 'chrome' ? ['sidePanel'] : [])],
   // Address bar: `pay <web+stellar:…>` hands a SEP-7 link straight to the wallet.
   omnibox: { keyword: 'pay' },
   // Sidebar mode — same app at full viewport (sidepanel.html). Chrome exposes it in

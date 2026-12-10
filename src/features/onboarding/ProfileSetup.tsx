@@ -222,7 +222,8 @@ export function ProfileSetup({ store }: { store: WalletStore }) {
         </>
       )}
 
-      {/* Optional consents — both default OFF and never block the flow. Shared with the
+      {/* Optional consents — diagnostics start checked on a new device, promotional email
+          unchecked, and neither ever blocks the flow. Shared with the
           sign-in path, which asks for the same two after its password step. */}
       {step === 'optional' && <OptionalConsents store={store} />}
 

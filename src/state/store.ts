@@ -32,6 +32,8 @@ const networksPhraseOf = (
 ): string => v.mnemonic ?? lib.networksPhraseFromSecret(v.secret);
 // Signing on Solana / Monad: loaded on the first swap paid from there, not at startup.
 const chainKeysLib = () => import('@/lib/chainKeys');
+// Registering the wallet's chain addresses: loaded after an unlock, in the background.
+const walletAddressesLib = () => import('@/lib/walletAddresses');
 const chainSwapLib = () => import('@/lib/chainSwap');
 // Balances on every other network: public APIs, read after unlock.
 const networkBalancesLib = () => import('@/lib/networkBalances');
@@ -89,7 +91,16 @@ import { FIAT_DECIMALS, fromMinorUnits, toMinorUnitsBig } from '@/lib/amount';
 import { createExclusiveRunner, type ExclusiveRunner } from '@/lib/exclusive';
 import { recoveryShortfall, sendableAssets, spendableCeiling } from '@/lib/balances';
 import { AUTO_LOCK_CHECK_MS, type AutoLockMs } from '@/constants/app';
-import { dropKeptSession, keepSession, landingScreen, restoreKeptSession, touchKeptSession } from '@/lib/sessionKeep';
+import { dropKeptSession, keepSession, landingPlace, restoreKeptSession, touchKeptSession } from '@/lib/sessionKeep';
+import {
+  dropFirstRun,
+  enterablePath,
+  keepFirstRun,
+  keepablePath,
+  landingPath,
+  restoreFirstRun,
+  type FirstRun,
+} from '@/lib/onboardingKeep';
 import { readTracked, toTrackedToken, tokensToRead, withToken, withoutToken, writeTracked, type TrackedTokens } from '@/lib/trackedTokens';
 import { networkDefOn, networkNameOn, testnetAddress } from '@/lib/testnets';
 import { RECOVERY_PROOF_TTL_MS } from '@/constants/recovery';
@@ -97,6 +108,7 @@ import { retryOnNetworkError } from '@/lib/retryNetwork';
 import { CROSS_CHAIN_SLIPPAGE_BPS } from '@/constants/swap';
 import {
   fileBackupRecovery,
+  needsEmailDoor,
   newRecoveryKey,
   pickRecoveryPrimary,
   signInBackups,
@@ -117,8 +129,8 @@ import type { ChainExportKeys } from '@/lib/chainKeys';
 import type { ChainHoldings, NetworkHoldings } from '@/lib/portfolio';
 import { SCREENS, backTarget, canEnter, isScreenOn, type BackContext, type Screen, type Tab } from '@/lib/screens';
 import { NAV_SESSION, navState, planSync, readNavState, type NavPlace } from '@/lib/navHistory';
-import { forgetKeptInput, forgetKeptInputs } from '@/lib/keptInputs';
-import { KEPT_INPUT } from '@/constants/keptInputs';
+import { forgetKeptInput, forgetKeptInputs, keepInput, keptInput, onKeptInputsChange } from '@/lib/keptInputs';
+import { FIRST_RUN_INPUTS, KEPT_INPUT, SESSION_INPUTS } from '@/constants/keptInputs';
 import type { EasyRecoveryLink, EasyRecoveryPayload } from '@/lib/easyRecovery';
 import { useEasyRecovery, type EasyRecoveryClaimFailure } from '@/state/useEasyRecovery';
 import { MOUSE_NAV_GRACE_MS, NAV_REWIND_TIMEOUT_MS } from '@/constants/ui';
@@ -132,7 +144,7 @@ import { AFTER_OPERATION_REREAD_MS } from '@/constants/home';
 import { useQueryValue } from '@/hooks/useQuery';
 import { useDeviceAuth } from '@/state/useDeviceAuth';
 import { usePasskey } from '@/state/usePasskey';
-import { finishSignIn, replaceBackup as storeBackupBox } from '@/lib/signIn';
+import { finishSignIn, loadSignInCode, replaceBackup as storeBackupBox } from '@/lib/signIn';
 import { ApiRequestError } from '@/lib/apiError';
 import {
   BackupPasskeyError,
@@ -316,8 +328,14 @@ import { buildKind } from '@/lib/platform';
 import { registerAppWorker } from '@/lib/installable';
 import { cachedPublicKey, warmPublicKey } from '@/lib/publicKey';
 import { useWalletConnect, type WcPeer } from '@/state/useWalletConnect';
+import { useWalletConnectPay, type WcPayReview } from '@/state/useWalletConnectPay';
 import { wcEnabled } from '@/lib/walletConnectClient';
+import { WC_PAY_ENABLED } from '@/constants/features';
 import type { EvmReview } from '@/lib/evmReview';
+import type { SolanaReview } from '@/lib/solanaReview';
+import type { SolanaDappResult } from '@/lib/solanaDappSign';
+import type { CallsReview } from '@/lib/walletConnectCalls';
+import type { DappBatchResult } from '@/lib/evmDappSend';
 import { EVM_ERR } from '@/constants/evmDapp';
 import { rampSessionProblem, rampWalletNetwork, type RampMarket, type RampOrder, type RampQuote, type RampSession, type RampTokenPage } from '@/lib/p2pRamp';
 import { RAMP_NATIVE_TOKEN, RAMP_SESSIONS_PAGE, RAMP_TOKENS_PAGE, type RampSide } from '@/constants/ramp';
@@ -330,7 +348,7 @@ import {
   hasFreshOwnership,
   report,
   reportError,
-  setTelemetryEnabled,
+  telemetryConsentDefault,
   telemetryEnabled,
   telemetryInstallId,
 } from '@/lib/telemetry';
@@ -946,14 +964,28 @@ export function useWalletStore() {
   const [draftBirthdate, setDraftBirthdate] = useState('');
   const [draftEmail, setDraftEmail] = useState('');
   const [draftGender, setDraftGender] = useState<Gender | ''>('');
-  // Optional consents asked at signup (both default OFF).
-  const [draftMetricsOptIn, setDraftMetricsOptIn] = useState(false);
+  // Optional consents asked at signup. Promotional email starts OFF. Diagnostics start ON
+  // for a new wallet on a new device and otherwise at the device's own answer
+  // (`telemetryConsentDefault`): `null` is "not touched yet", so the box shows that default
+  // until the person taps it, and every path that writes the answer reads the same value.
+  const [metricsDraft, setDraftMetricsOptIn] = useState<boolean | null>(null);
+  const draftMetricsOptIn = metricsDraft ?? telemetryConsentDefault(wallets.length > 0);
   const [draftPromoOptIn, setDraftPromoOptIn] = useState(false);
 
   // verify-phrase state
   const [verifyTargets, setVerifyTargets] = useState<VerifyTarget[]>([]);
   const [verifyFilled, setVerifyFilled] = useState<Record<number, string>>({});
   const [verifyBank, setVerifyBank] = useState<string[]>([]);
+
+  /**
+   * The first run kept across a closed popup (lib/onboardingKeep.ts). `draftMadeRef`: the draft's
+   * phrase was generated HERE — only such a phrase is kept, never one typed or received. The two
+   * clocks are when the profile's code was sent and when a finished sign-in's token expires,
+   * each tagged with the token it belongs to.
+   */
+  const draftMadeRef = useRef(false);
+  const emailCodeAtRef = useRef<{ token: string; at: number } | null>(null);
+  const signInExpiryRef = useRef<{ token: string; expiresAt: number } | null>(null);
 
   // money flows
   const [send, setSend] = useState<SendDraft>(emptySendDraft);
@@ -1143,11 +1175,14 @@ export function useWalletStore() {
         try {
           await openWalletBox(active, kept.vaultKey);
           await openSession(active, kept.vaultKey);
-          const land = landingScreen(kept.place);
-          // Arriving, not navigating: nothing behind it but the screen's own way back.
-          stackRef.current = [];
-          screenRef.current = land;
-          setScreen(land);
+          // Arriving on the step it was on, with the places behind it (sessionKeep's
+          // `landingPlace`), and what its screens had chosen.
+          const land = landingPlace(kept.place);
+          for (const [key, value] of Object.entries(kept.inputs)) keepInput(key, value);
+          stackRef.current = land.stack;
+          screenRef.current = land.screen;
+          setStepPlace(land.step === undefined ? null : { screen: land.screen, step: land.step });
+          setScreen(land.screen);
           if (kept.place) setTab(kept.place.tab);
           return;
         } catch {
@@ -1155,6 +1190,71 @@ export function useWalletStore() {
         }
       } else if (kept) {
         void dropKeptSession().catch(() => {});
+      }
+      // A first run comes back as it was, on the step it was on (lib/onboardingKeep.ts): the
+      // popup closes behind whoever reads a code in their inbox, signs in on the provider's tab
+      // or goes for a pen to write the words. Everything is awaited first, so the drafts and the
+      // screen land in one render.
+      const run = list.length === 0 ? await restoreFirstRun().catch(() => null) : null;
+      if (run) {
+        const d = run.draft;
+        let account: DerivedAccount | null = null;
+        if (d.phrase) {
+          try {
+            account = await (await walletLib()).accountFromMnemonic(d.phrase);
+          } catch {
+            account = null;
+          }
+        }
+        const hasCode = (await loadSignInCode().catch(() => null)) !== null;
+        const ctx: BackContext = {
+          hasSession: false,
+          tab: 'home',
+          addingWallet: false,
+          hasDraftMnemonic: !!account,
+          hasSignInDraft: !!d.signIn,
+          hasDraftAccount: !!account,
+          hasWallets: false,
+        };
+        const path = landingPath(enterablePath(run.path, ctx), hasCode);
+        if (path) {
+          if (account && d.phrase) {
+            draftMadeRef.current = true;
+            setDraftMnemonic(d.phrase);
+            setDraftAccount(account);
+            setDraftHasMnemonic(true);
+            if (d.verify) {
+              setVerifyTargets(d.verify.targets);
+              setVerifyFilled(d.verify.filled);
+              setVerifyBank(d.verify.bank);
+            }
+          }
+          if (d.profile) {
+            setDraftName(d.profile.name);
+            setDraftBirthdate(d.profile.birthdate);
+            setDraftEmail(d.profile.email);
+            setDraftGender(d.profile.gender);
+            setDraftMetricsOptIn(d.profile.metricsOptIn);
+            setDraftPromoOptIn(d.profile.promoOptIn);
+          }
+          if (d.emailCode) {
+            emailCodeAtRef.current = { token: d.emailCode.claimToken, at: d.emailCode.at };
+            setProfileEmailCode({ email: d.emailCode.email, claimToken: d.emailCode.claimToken });
+          }
+          if (d.emailProof) setProfileEmailProof(d.emailProof);
+          if (d.signIn) {
+            signInExpiryRef.current = { token: d.signIn.ready.sessionToken, expiresAt: d.signIn.expiresAt };
+            // Replacing a backup is an acknowledgement that gives something up: asked again.
+            setSignInDraft({ ready: d.signIn.ready, purpose: 'onboarding', replace: false });
+          }
+          for (const [key, value] of Object.entries(d.inputs)) keepInput(key, value);
+          const here = path[path.length - 1];
+          stackRef.current = path.slice(0, -1);
+          screenRef.current = here.screen;
+          setStepPlace(here.step === undefined ? null : here);
+          setScreen(here.screen);
+          return;
+        }
       }
       setScreen(list.length > 0 ? 'unlock' : 'welcome');
     })();
@@ -1284,6 +1384,7 @@ export function useWalletStore() {
     const { createMnemonic, accountFromMnemonic } = await walletLib();
     const mnemonic = createMnemonic();
     const acc = await accountFromMnemonic(mnemonic);
+    draftMadeRef.current = true;
     setDraftMnemonic(mnemonic);
     setDraftAccount(acc);
     setDraftHasMnemonic(true);
@@ -1372,6 +1473,7 @@ export function useWalletStore() {
     try {
       const { importAccount } = await walletLib();
       const { account: acc, mnemonic } = await importAccount(text);
+      draftMadeRef.current = false;
       setDraftAccount(acc);
       setDraftMnemonic(mnemonic ?? '');
       setDraftHasMnemonic(!!mnemonic);
@@ -1523,6 +1625,68 @@ export function useWalletStore() {
     if (entry) setMetaState((cur) => (cur?.id === id ? entry : cur));
   }, []);
 
+  /**
+   * The backup's email door, turned on without asking (the user's call, 2026-12-09: a sign-in
+   * protects the account by itself, and the person is never asked about it again). Sign-ins
+   * and restores file it as they go; this catches every backed-up wallet on the device still
+   * without one (`needsEmailDoor`: a sign-in whose recovery servers did not answer, a backup
+   * made before the door existed) the next time the device opens with what seals a backup —
+   * the typed password, or the passkey and the password it holds. Re-sealing gives the backup
+   * exactly those doors plus the email one, as turning it on by hand always did
+   * (`enableBackupRecovery`).
+   *
+   * Quiet and best effort: nothing is shown, a failure is reported and changes nothing, and
+   * the next unlock tries again. One run at a time, and none past a lock: the epoch is checked
+   * before each wallet's key is used and before its box goes up. It takes ownership of the
+   * passkey secret in `doors` and wipes it when done.
+   */
+  const protectingBackupsRef = useRef(false);
+  const protectBackupsQuietly = useCallback(
+    async (doors: BackupDoors, vaultKey: VaultKey, epoch: number): Promise<void> => {
+      if (protectingBackupsRef.current) {
+        doors.passkey?.secret.fill(0);
+        return;
+      }
+      protectingBackupsRef.current = true;
+      try {
+        const pending = (await listWallets()).filter(needsEmailDoor);
+        if (!pending.length || !(await recoveryReachable(network))) return;
+        for (const w of pending) {
+          if (epoch !== sessionEpochRef.current) return;
+          try {
+            const email = w.email.trim();
+            const vaulted = await openVault(w.id, vaultKey);
+            const recovery = await fileRecovery(vaulted.secret, w.publicKey, email);
+            if (!recovery) continue;
+            let box: string;
+            try {
+              box = await sealBackup(vaulted, { ...doors, recovery }, w.publicKey, w.rekey?.passphrase);
+            } finally {
+              recovery.fill(0);
+            }
+            if (epoch !== sessionEpochRef.current) return;
+            await storeBackupBox({
+              secret: vaulted.secret,
+              box,
+              account: w.publicKey,
+              network: w.rekey ? ledgerName(w.rekey.passphrase) : null,
+              accessKey: await warmPublicKey(networkEnv(network)),
+            });
+            await noteBackupRecovery(w.id, email);
+          } catch (e) {
+            reportError(EVENT.backupUpdateFailed, e);
+          }
+        }
+      } catch (e) {
+        reportError(EVENT.backupUpdateFailed, e);
+      } finally {
+        protectingBackupsRef.current = false;
+        doors.passkey?.secret.fill(0);
+      }
+    },
+    [network, fileRecovery, noteBackupRecovery],
+  );
+
   const restoreOtherBackups = useCallback(
     async (input: {
       ready: SignInReady;
@@ -1572,8 +1736,9 @@ export function useWalletStore() {
           if (!entry.cloudBackup) await updateWalletMeta(entry.id, { cloudBackup: true });
           await saveCosmosPay(entry.id, input.account, input.vk);
           restored += 1;
-          // Its door survives the reset, so the wallet records the inbox that opens it.
-          if (recovery) await noteBackupRecovery(entry.id, identity.email);
+          // A box with the email door, opened by it or by the password, keeps it: the wallet
+          // records the inbox that opens it, or Home would offer a door that is already there.
+          if (recovery || backupDoors(b.box).recovery) await noteBackupRecovery(entry.id, identity.email);
           if (reset) {
             // Best-effort like the upgrade below: a failure leaves the box under the forgotten
             // password, and its recovery door — the halves are untouched — still opens it.
@@ -1706,7 +1871,7 @@ export function useWalletStore() {
           // wallet is landed, so the profile records the answer at creation and the very
           // first event this wallet could report is already covered by it.
           const consents = { metricsOptIn: draftMetricsOptIn, promoOptIn: draftPromoOptIn };
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
           const doors: string | BackupDoors = passkeyDoor
             ? { passkey: { id: passkeyDoor.credentialId, secret: passkeyDoor.backup } }
             : password;
@@ -1795,11 +1960,13 @@ export function useWalletStore() {
           ],
         });
         // The signup consent is what decides whether this wallet reports anything at
-        // all — `setup.metricsOptIn`, unchecked by default. Applied BEFORE the first
-        // report below, so the event that announces the wallet is itself covered by
-        // the answer the user just gave. The sign-in branch above does the same with
-        // the same drafts; both paths ask, neither assumes. See lib/telemetry.ts.
-        setTelemetryEnabled(!!draftMetricsOptIn);
+        // all — `setup.metricsOptIn`, checked by default on a new device and at the
+        // device's own answer when adding a wallet (`telemetryConsentDefault`), so an
+        // untouched box never turns an 'off' on. Applied BEFORE the first report below,
+        // so the event that announces the wallet is itself covered by the answer the user
+        // just gave. The sign-in branch above does the same with the same drafts; both
+        // paths show the box, neither writes an answer nobody saw. See lib/telemetry.ts.
+        setDiagnostics(draftMetricsOptIn);
         // That a wallet now exists, and nothing about it: no address, no name, no email.
         // `added` separates a second wallet from a first run — the two have very
         // different completion rates and only one of them is onboarding.
@@ -1824,7 +1991,7 @@ export function useWalletStore() {
         setBusy(false);
       }
     },
-    [draftAccount, draftMnemonic, draftHasMnemonic, draftName, draftBirthdate, draftEmail, draftGender, draftMetricsOptIn, draftPromoOptIn, addingWallet, session, deviceAuthPublic, signInDraft, createFromSignIn, profileEmailProof, network, t, flash],
+    [draftAccount, draftMnemonic, draftHasMnemonic, draftName, draftBirthdate, draftEmail, draftGender, draftMetricsOptIn, draftPromoOptIn, addingWallet, session, deviceAuthPublic, signInDraft, createFromSignIn, profileEmailProof, network, setDiagnostics, t, flash],
   );
 
   /* ----------------------------- unlock --------------------------- */
@@ -1925,8 +2092,16 @@ export function useWalletStore() {
      * passkey door (`unlockWithPasskey`), and one that does not open the vault is a stale
      * door, not a typo — the line shown has to say which.
      */
-    async (password: string, via: 'password' | 'passkey' = 'password'): Promise<UnlockResult> => {
-      if (unlockInFlight.current) return { ok: false, reason: 'busy' };
+    async (
+      password: string,
+      via: 'password' | 'passkey' = 'password',
+      /** What seals this device's backups, for `protectBackupsQuietly`; owned from here on. */
+      sealingDoors?: BackupDoors,
+    ): Promise<UnlockResult> => {
+      if (unlockInFlight.current) {
+        sealingDoors?.passkey?.secret.fill(0);
+        return { ok: false, reason: 'busy' };
+      }
       unlockInFlight.current = true;
       setBusy(true);
       try {
@@ -1951,6 +2126,12 @@ export function useWalletStore() {
         const vaultKey = await convergeSeals(password, opened.vaultKey);
         await openSession(opened.entry, vaultKey);
         report(EVENT.unlockOk, { category: 'auth', props: { method: via } });
+        // A typed password seals a backup only on a password device: on a passkey device
+        // (its "use password" link) a box sealed with it alone would drop the passkey door,
+        // so that device waits for its passkey.
+        const doors = sealingDoors ?? (passkey.passkeyUnlock ? undefined : { password });
+        sealingDoors = undefined;
+        if (doors) void protectBackupsQuietly(doors, vaultKey, sessionEpochRef.current);
         return { ok: true };
       } catch (e) {
         // By CLASS, never by the rendered line: `errLine` is translated copy, so a feed
@@ -1964,11 +2145,12 @@ export function useWalletStore() {
         // same reason, and acts on it harder: there, "wrong" costs the user an enrolment.
         return { ok: false, reason: e instanceof WrongPasswordError ? 'wrong' : 'other' };
       } finally {
+        sealingDoors?.passkey?.secret.fill(0);
         unlockInFlight.current = false;
         setBusy(false);
       }
     },
-    [flash, claimAttempt, forgetAttempt, openSession, errLine, t],
+    [flash, claimAttempt, forgetAttempt, openSession, protectBackupsQuietly, passkey.passkeyUnlock, errLine, t],
   );
 
   /**
@@ -2151,8 +2333,11 @@ export function useWalletStore() {
   // Where the person is, so a restore lands there. After the keep above in the same commit,
   // and the module runs one operation at a time, so the first place lands on the new record.
   useEffect(() => {
-    if (rawSession && screen !== 'boot') void touchKeptSession({ place: { screen, tab } }).catch(() => {});
-  }, [rawSession, screen, tab]);
+    if (!rawSession || screen === 'boot') return;
+    const step = stepPlaceRef.current?.screen === screen ? stepPlaceRef.current.step : undefined;
+    const place = { screen, tab, path: stackRef.current, ...(step === undefined ? {} : { step }) };
+    void touchKeptSession({ place }).catch(() => {});
+  }, [rawSession, screen, tab, navStep]);
 
   /** The idle auto-lock the person chose, applied to the kept session too. */
   const setAutoLock = useCallback(
@@ -2198,6 +2383,9 @@ export function useWalletStore() {
     setDraftName('');
     setDraftBirthdate('');
     setDraftEmail('');
+    // Back to "not touched": the box starts at this device's current answer, not at one
+    // tapped during an earlier onboarding — Settings may have changed it since.
+    setDraftMetricsOptIn(null);
     setScreen('welcome');
   }, []);
 
@@ -2327,6 +2515,7 @@ export function useWalletStore() {
   const prepareNewWallet = useCallback(async (): Promise<void> => {
     const { createMnemonic, accountFromMnemonic } = await walletLib();
     const mnemonic = createMnemonic();
+    draftMadeRef.current = true;
     setDraftAccount(await accountFromMnemonic(mnemonic));
     setDraftMnemonic(mnemonic);
     setDraftHasMnemonic(true);
@@ -2337,6 +2526,7 @@ export function useWalletStore() {
       try {
         const { importAccount } = await walletLib();
         const { account: acc, mnemonic } = await importAccount(text);
+        draftMadeRef.current = false;
         setDraftAccount(acc);
         setDraftMnemonic(mnemonic ?? '');
         setDraftHasMnemonic(!!mnemonic);
@@ -2878,6 +3068,84 @@ export function useWalletStore() {
       }
     })();
   }, [metaEntry, rawSession, guardSession]);
+
+  /**
+   * Tell the community server this wallet's address on every chain it counts (Stellar,
+   * Solana, Monad, Arc), so the public on-chain activity of Cosmos Pay wallets can be
+   * aggregated there (`lib/walletAddresses.ts`, the product owner's call, 2026-12-08).
+   *
+   * In the background after an unlock, never awaited by anything on screen and never a
+   * prompt: like the backup PUT, these are ownership proofs over a fixed challenge, signed
+   * with keys opened from the vault with the session's key — no signing gate, nothing that
+   * can move value. Only when the list changed since the server last accepted it for this
+   * account; the lib checks that before the vault is opened at all.
+   *
+   * Five gates before anything is derived:
+   *  - **Diagnostics on.** Registering the addresses is part of diagnostics (the product
+   *    owner's call, 2026-12-08), so it runs only while `telemetryEnabled()` — read here
+   *    and again by the lib at the moment it would send. Turning diagnostics off stops
+   *    every later registration (what the server already has stays: there is no route to
+   *    remove it); turning them back on re-runs this (`diagnostics` is a dependency), and a
+   *    later unlock does too. Not marked as tried while off, so it is not lost for the session.
+   *  - **An account on the server.** The addresses hang off the account a sign-in made
+   *    (`cosmosPayEnabled`, or a cloud backup); a wallet the server never heard of has
+   *    nothing to attach them to.
+   *  - **Not re-keyed.** A SEP-30 recovered account is signed for by a key that is not its
+   *    own address, which the challenge cannot prove; the lib refuses a key that is not the
+   *    account's for the same reason (a wallet recovered before re-keys were recorded).
+   *  - **Addresses derived at the current version** (`ensureChainAddresses`), so a wallet
+   *    does not register an old set a moment before the new one.
+   *  - **Once per session per list.** A failure is retried on a later unlock, not on every
+   *    re-render that hands this effect a new `metaEntry`.
+   */
+  const addressesTriedRef = useRef<{ session: Session | null; tried: Set<string> }>({ session: null, tried: new Set() });
+  useEffect(() => {
+    const entry = metaEntry;
+    const live = rawSession;
+    if (!entry || !live || live.walletId !== entry.id) return;
+    if (!entry.cosmosPayEnabled && !entry.cloudBackup) return;
+    if (entry.rekey || entry.networkAddresses?.v !== NETWORK_ADDRESSES_VERSION) return;
+    if (!telemetryEnabled()) return;
+    const byKind = entry.networkAddresses.byKind;
+    if (addressesTriedRef.current.session !== live) addressesTriedRef.current = { session: live, tried: new Set() };
+    const tried = addressesTriedRef.current.tried;
+    const attempt = `${entry.id} ${entry.publicKey} ${byKind.svm ?? ''} ${byKind.evm ?? ''}`;
+    if (tried.has(attempt)) return;
+    tried.add(attempt);
+    const epoch = sessionEpochRef.current;
+    const env = networkEnv(network);
+    void (async () => {
+      const lib = await walletAddressesLib();
+      const { outcome, error } = await lib.registerWalletAddresses({
+        account: entry.publicKey,
+        addresses: lib.walletChainAddresses(entry.publicKey, byKind),
+        accessKey: () => warmPublicKey(env),
+        keys: async () => {
+          guardSession(epoch);
+          const vaulted = await openVault(entry.id, live.vaultKey);
+          const phrase = networksPhraseOf(vaulted, await chainLib());
+          const { chainSecret } = await chainKeysLib();
+          const keys: { stellar: string; solana?: Uint8Array; evm?: Uint8Array } = { stellar: vaulted.secret };
+          try {
+            // Each checked against the address the wallet shows (`chainSecret`), so the
+            // proof is for the address being registered and no other.
+            if (byKind.svm) keys.solana = await chainSecret(phrase, 'solana', byKind.svm);
+            if (byKind.evm) keys.evm = await chainSecret(phrase, 'monad', byKind.evm);
+            guardSession(epoch);
+            return keys;
+          } catch (e) {
+            keys.solana?.fill(0);
+            keys.evm?.fill(0);
+            throw e;
+          }
+        },
+      });
+      // A lock mid-way is not a failure worth a report; either way a later unlock retries.
+      if (outcome === 'failed' && epoch === sessionEpochRef.current) reportError(EVENT.addressesFailed, error);
+      // Turned off while the keys were opened: nothing was sent, so let a later run try.
+      if (outcome === 'disabled') tried.delete(attempt);
+    })().catch(() => {});
+  }, [metaEntry, rawSession, network, diagnostics, guardSession]);
 
   /** Dismiss the code prompt (user changes their mind). */
   const cancelLink = useCallback(() => setCosmosLink(null), []);
@@ -4337,6 +4605,238 @@ export function useWalletStore() {
     [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
   );
 
+  /**
+   * Sign (or sign and send) a Solana request a site made over WalletConnect, on the same terms as
+   * `signForSite`: the gate always, the Solana key of the account the request was read for
+   * (`lib/solanaDappSign.ts` checks it spells it), the session epoch, the key wiped after.
+   */
+  const signSolanaForSite = useCallback(
+    async (review: SolanaReview, peer: WcPeer): Promise<SolanaDappResult | null> => {
+      const { SolanaDappRefused } = await import('@/lib/solanaReview');
+      if (review.refusal || !review.account) {
+        throw new SolanaDappRefused(review.refusal ?? 'approve.evm.err.params', review.refusalMessage || 'Refused.', review.refusalCode);
+      }
+      const { signSolanaDappRequest } = await import('@/lib/solanaDappSign');
+      const sends = review.method === 'solana_signAndSendTransaction';
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature(
+          { title: t(sends ? 'wc.confirmSendTitle' : 'wc.confirmSignTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) },
+          true,
+        );
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner('solana');
+        try {
+          guardSession(epoch);
+          const out = await signSolanaDappRequest({ review, secret, owner });
+          if (sends) refreshAfterOperation();
+          return out;
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
+  );
+
+  /**
+   * Send an EIP-5792 batch a site made over WalletConnect: ONE pass of the gate for the batch the
+   * person approved call by call, then every call as its own transaction, in order
+   * (`sendDappBatch`), with the key of the account the batch was read for, wiped after.
+   */
+  const sendCallsForSite = useCallback(
+    async (review: CallsReview, peer: WcPeer): Promise<DappBatchResult | null> => {
+      const [evm, { sendDappBatch }] = await Promise.all([import('@/lib/evmDapp'), import('@/lib/evmDappSend')]);
+      const chain = review.calls[0]?.chain ?? null;
+      const txs = review.calls.map((c) => (c.request?.kind === 'sendTransaction' ? c.request.tx : null));
+      if (review.refusal || !review.account || !chain || txs.some((tx) => tx === null)) {
+        throw new evm.EvmDappRefused(review.refusal ?? 'approve.evm.err.params', review.refusalMessage || 'Refused.', review.refusalCode);
+      }
+      const account = review.account;
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.confirmSendTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) }, true);
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner(chain.network);
+        try {
+          if (owner.toLowerCase() !== account.toLowerCase()) {
+            throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+          }
+          guardSession(epoch);
+          const out = await sendDappBatch({ chain, env: review.env, secret, txs: txs.filter((tx) => tx !== null) });
+          refreshAfterOperation();
+          return out;
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, flash, t],
+  );
+
+  /**
+   * Sign a site's `personal_sign` messages behind ONE pass of the gate: a 1-Click Auth signs the
+   * same sign-in once per network (`state/useWalletConnect.ts`, `lib/walletConnectAuth.ts`). Each
+   * was read by `reviewEvmRequest` like any other site's message; the same account check and
+   * session epoch as `signForSite`, and the key wiped after. Null when the gate was not passed.
+   */
+  const signMessagesForSite = useCallback(
+    async (reviews: EvmReview[], peer: WcPeer): Promise<string[] | null> => {
+      const evm = await import('@/lib/evmDapp');
+      const first = reviews[0];
+      const refused = reviews.find((r) => r.refusal || !r.request || r.request.kind !== 'personalSign' || !r.chain || !r.account);
+      if (!first?.chain || !first.account || refused) {
+        const r = refused ?? first;
+        throw new evm.EvmDappRefused(r?.refusal ?? 'approve.evm.err.params', r?.refusalMessage || 'Refused.', r?.refusalCode ?? EVM_ERR.invalidParams);
+      }
+      const account = first.account;
+      const network = first.chain.network;
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.confirmSignTitle'), message: t('wc.confirmMsg', { site: peer.host || peer.name }) }, true);
+        if (!ok) return null;
+        const { owner, secret } = await networkSigner(network);
+        try {
+          if (owner.toLowerCase() !== account.toLowerCase() || reviews.some((r) => r.account?.toLowerCase() !== account.toLowerCase())) {
+            throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+          }
+          guardSession(epoch);
+          return reviews.map((r) => {
+            const message = r.request?.kind === 'personalSign' ? r.request.message : null;
+            if (!message) throw new evm.EvmDappRefused('approve.evm.err.params', 'Refused.', EVM_ERR.invalidParams);
+            return evm.signEvmDigest(evm.personalSignDigest(message), secret);
+          });
+        } finally {
+          secret.fill(0);
+        }
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, flash, t],
+  );
+
+  /**
+   * Sign a WalletConnect Pay payment's actions (`state/useWalletConnectPay.ts`) behind ONE pass of
+   * the gate: each was read like a site's request (`reviewEvmRequest`, `reviewSolanaRequest`) and
+   * approved on the payment's screen. In order: an EVM transaction is sent (its hash is the
+   * result), a message or typed data is signed, a Solana transaction is signed and handed back
+   * for the gateway to broadcast, a Stellar envelope is held to the signing guard once more (intent
+   * `wc-pay`, against the wallet as it is now) and signed, never submitted: the gateway submits it.
+   * Same account checks and session epoch as `signForSite`, each key wiped after. Null when the
+   * gate was not passed.
+   */
+  const signPayActions = useCallback(
+    async (items: WcPayReview[], merchant: string): Promise<string[] | null> => {
+      const [evm, { sendDappTransaction }, { SolanaDappRefused }, { signSolanaDappRequest }] = await Promise.all([
+        import('@/lib/evmDapp'),
+        import('@/lib/evmDappSend'),
+        import('@/lib/solanaReview'),
+        import('@/lib/solanaDappSign'),
+      ]);
+      for (const item of items) {
+        if (item.family === 'evm') {
+          const r = item.review;
+          if (r.refusal || !r.request || !r.chain || !r.account || r.request.kind === 'connect') {
+            throw new evm.EvmDappRefused(r.refusal ?? 'approve.evm.err.params', r.refusalMessage || 'Refused.', r.refusalCode);
+          }
+        } else if (item.family === 'solana') {
+          const r = item.review;
+          if (r.refusal || !r.account || r.method !== 'solana_signTransaction') {
+            throw new SolanaDappRefused(r.refusal ?? 'approve.evm.err.params', r.refusalMessage || 'Refused.', r.refusalCode);
+          }
+        } else {
+          const r = item.review;
+          if (r.refusal || !r.bound || !r.account || r.account !== session?.publicKey) {
+            throw Object.assign(new Error('Refused.'), { key: r.refusal ?? 'wc.pay.err.stellar' });
+          }
+        }
+      }
+      const sends = items.some((i) => i.family === 'evm' && i.review.request?.kind === 'sendTransaction');
+      const res = await exclusive.run('send', async () => {
+        const epoch = sessionEpochRef.current;
+        const ok = await requestSignature({ title: t('wc.pay.confirmTitle'), message: t('wc.pay.confirmMsg', { merchant }) }, true);
+        if (!ok) return null;
+        const out: string[] = [];
+        for (const item of items) {
+          if (item.family === 'evm') {
+            const { request, chain, account } = item.review;
+            if (!request || !chain || !account || request.kind === 'connect') throw new evm.EvmDappRefused('approve.evm.err.params', 'Refused.', EVM_ERR.invalidParams);
+            const { owner, secret } = await networkSigner(chain.network);
+            try {
+              if (owner.toLowerCase() !== account.toLowerCase()) {
+                throw new evm.EvmDappRefused('approve.evm.err.key', 'The key does not match the account.', EVM_ERR.unauthorized);
+              }
+              guardSession(epoch);
+              if (request.kind === 'personalSign') out.push(evm.signEvmDigest(evm.personalSignDigest(request.message), secret));
+              else if (request.kind === 'signTypedData') out.push(evm.signEvmDigest(evm.typedDataDigest(request.typed), secret));
+              else out.push(await sendDappTransaction({ chain, env: item.review.env, secret, tx: request.tx }));
+            } finally {
+              secret.fill(0);
+            }
+          } else if (item.family === 'solana') {
+            const { owner, secret } = await networkSigner('solana');
+            try {
+              guardSession(epoch);
+              const signed = await signSolanaDappRequest({ review: item.review, secret, owner });
+              if (!('transaction' in signed)) throw new SolanaDappRefused('approve.evm.err.params', 'No signed transaction.');
+              out.push(signed.transaction);
+            } finally {
+              secret.fill(0);
+            }
+          } else {
+            const { xdr, account, bound } = item.review;
+            if (!account || !bound || account !== session?.publicKey) throw Object.assign(new Error('Refused.'), { key: 'wc.pay.err.account' });
+            guardSession(epoch);
+            try {
+              assertSafeToSign(network, xdr, { signer: account, intent: 'wc-pay', destinations: 'counterparty', maxSend: bound });
+            } catch (e) {
+              throw Object.assign(new Error(e instanceof Error ? e.message : 'Refused.'), { key: 'wc.pay.err.stellar' });
+            }
+            guardSession(epoch);
+            out.push(await signEnvelope(xdr));
+          }
+        }
+        if (sends) refreshAfterOperation();
+        return out;
+      });
+      if (!res.ran) {
+        flash(t('wc.err.busySigning'), 'info');
+        return null;
+      }
+      return res.value;
+    },
+    [exclusive, requestSignature, networkSigner, guardSession, refreshAfterOperation, signEnvelope, session, network, flash, t],
+  );
+
+  const walletConnectPay = useWalletConnectPay({
+    enabled: WC_PAY_ENABLED && wcEnabled(),
+    active: !!session,
+    env: chainNet,
+    evmAccount: addressOnNetwork('eth'),
+    solanaAccount: addressOnNetwork('solana'),
+    stellarAccount: session?.publicKey ?? null,
+    stellarNet: network,
+    theme,
+    t,
+    flash,
+    go: navigate,
+    signActions: signPayActions,
+  });
+
   const walletConnect = useWalletConnect({
     enabled: wcEnabled(),
     active: !!session,
@@ -4346,6 +4846,10 @@ export function useWalletStore() {
     t,
     flash,
     sign: signForSite,
+    solanaAccount: addressOnNetwork('solana'),
+    signSolana: signSolanaForSite,
+    sendCalls: sendCallsForSite,
+    signMessages: signMessagesForSite,
   });
   const quoteChainSwap = useCallback(
     async (chain: OtherChain, amount: string, from: ChainToken, to: ChainToken, slippageBps: number = CHAIN_SWAP_SLIPPAGE_BPS): Promise<SwapQuote | null> => {
@@ -4614,11 +5118,12 @@ export function useWalletStore() {
   /**
    * Vouch for the reports this wallet sends, in the background, with no prompt.
    *
-   * The consent is the diagnostics opt-in itself — the user agreed to send reports about
-   * this wallet, and this is what makes such a report checkable rather than merely
-   * claimed. So there is deliberately no signing gate here: `requestSignature` exists to
-   * confirm something that MOVES VALUE, and asking for a password every twelve hours to
-   * label a crash report would train people to approve prompts they did not read.
+   * The consent is the diagnostics setting itself — the user left it on (or turned it on)
+   * to send reports about this wallet, and this is what makes such a report checkable
+   * rather than merely claimed. So there is deliberately no signing gate here:
+   * `requestSignature` exists to confirm something that MOVES VALUE, and asking for a
+   * password every twelve hours to label a crash report would train people to approve
+   * prompts they did not read.
    *
    * What it signs can never move value, and that is structural rather than promised: it
    * is a domain-separated digest, not a transaction, so no envelope exists for anyone to
@@ -5573,7 +6078,7 @@ export function useWalletStore() {
           // every other network uses the new key's own address instead (`addressOn`).
           const rekey: Rekey = { passphrase: network.passphrase, keyAddress: fresh.publicKey };
           const vk = await deriveVaultKey(password, newKdfParams());
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
           // Sealed WITH the account: the new key's own address is not the account any more,
           // and `openBackup` on the next device checks the box against the account address
           // the server hands back. Without it, the backup of a recovered wallet never opens.
@@ -5639,7 +6144,7 @@ export function useWalletStore() {
       });
       return outcome.ran ? outcome.value : false;
     },
-    [signInDraft, recoverable, network, exclusive, landSignedInWallet, fileRecovery, noteBackupRecovery, draftMetricsOptIn, draftPromoOptIn, flash, t],
+    [signInDraft, recoverable, network, exclusive, landSignedInWallet, fileRecovery, noteBackupRecovery, draftMetricsOptIn, draftPromoOptIn, setDiagnostics, flash, t],
   );
 
   /** Browse on-chain liquidity pools (Horizon proxy). Returns [] on error / not enabled. */
@@ -6525,8 +7030,14 @@ export function useWalletStore() {
       flashPasskey(e);
       return false;
     }
+    // The backup's passkey door rides along for `protectBackupsQuietly`, as a copy: the
+    // sheet's secrets are wiped here as always, and the copy by whoever ends up holding it.
+    const doors: BackupDoors = {
+      password: opened.password,
+      passkey: { id: opened.secrets.credentialId, secret: opened.secrets.backup.slice() },
+    };
     wipePasskeySecrets(opened.secrets);
-    return (await unlock(opened.password, 'passkey')).ok;
+    return (await unlock(opened.password, 'passkey', doors)).ok;
   }, [unlock, flashPasskey]);
 
   /**
@@ -7371,13 +7882,11 @@ export function useWalletStore() {
           // An email-recovery door for a backup that has none, on the SAME data key — so a
           // passkey door another device filed survives. Best effort, like the upgrades above:
           // a box this cannot extend (a v3 one with a passkey door) keeps the doors it has.
-          let recoveryFiled = false;
           if (!backupDoors(upgradedBox ?? backup.box).recovery) {
             const recovery = await fileRecovery(secret.secret, backup.stellarAddress, draft.ready.identity.email);
             if (recovery) {
               try {
                 upgradedBox = await addRecoveryDoor(upgradedBox ?? backup.box, password, recovery);
-                recoveryFiled = true;
               } catch (e) {
                 reportError(EVENT.backupUpdateFailed, e);
               } finally {
@@ -7408,7 +7917,7 @@ export function useWalletStore() {
             await enrolPasskeyUnlock(door.secrets, door.devicePassword);
             vk = await deriveVaultKey(door.devicePassword, newKdfParams());
           } else vk = await deriveVaultKey(password, newKdfParams());
-          if (draft.purpose === 'onboarding') setTelemetryEnabled(consents.metricsOptIn);
+          if (draft.purpose === 'onboarding') setDiagnostics(consents.metricsOptIn);
           entry = await landSignedInWallet({
             // Only the two fields the vault stores: the box may also carry the account a
             // recovered wallet recorded, and that belongs on the WalletEntry (as its
@@ -7422,7 +7931,11 @@ export function useWalletStore() {
             consents,
             epoch,
           });
-          if (entry && recoveryFiled) await noteBackupRecovery(entry.id, draft.ready.identity.email);
+          // Recorded whenever the backup that ends up on the server has the door, filed just now
+          // or by an earlier device: a door left unrecorded is one Home would ask for again.
+          if (entry && backupDoors(upgradedBox ?? backup.box).recovery) {
+            await noteBackupRecovery(entry.id, draft.ready.identity.email);
+          }
           report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, passkey: !!door } });
           await restoreOtherBackups({
             ready: draft.ready,
@@ -7475,6 +7988,7 @@ export function useWalletStore() {
       noteBackupRecovery,
       flashPasskey,
       passkey,
+      setDiagnostics,
       errLine,
       flash,
       t,
@@ -7557,7 +8071,7 @@ export function useWalletStore() {
           // On a first run the new password is this device's too, exactly as a restore does
           // (with a passkey, the generated one it holds).
           const vk = draft.purpose === 'onboarding' ? await deriveVaultKey(password, newKdfParams()) : live!.vaultKey;
-          if (draft.purpose === 'onboarding') setTelemetryEnabled(consents.metricsOptIn);
+          if (draft.purpose === 'onboarding') setDiagnostics(consents.metricsOptIn);
           const entry = await landSignedInWallet({
             secret: { secret: secret.secret, mnemonic: secret.mnemonic },
             publicKey: backup.stellarAddress,
@@ -7568,6 +8082,9 @@ export function useWalletStore() {
             consents,
             epoch,
           });
+          // The door that just opened the backup stays on it (both re-seals keep it), so the
+          // wallet records its inbox like every restore does.
+          if (entry) await noteBackupRecovery(entry.id, draft.ready.identity.email);
           report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, emailRecovery: true } });
           // The rest of this inbox's backups, each with its own key and given the same new
           // password: the forgotten one sealed all of them, not just the newest. Not on a
@@ -7611,6 +8128,8 @@ export function useWalletStore() {
       landSignedInWallet,
       restoreOtherBackups,
       settleSignIn,
+      setDiagnostics,
+      noteBackupRecovery,
       errLine,
       flash,
       t,
@@ -7686,7 +8205,7 @@ export function useWalletStore() {
           await enrolPasskeyUnlock(secrets, devicePassword);
           enrolled = true;
           vk = await deriveVaultKey(devicePassword, newKdfParams());
-          setTelemetryEnabled(consents.metricsOptIn);
+          setDiagnostics(consents.metricsOptIn);
         } else vk = live!.vaultKey;
         entry = await landSignedInWallet({
           secret: { secret: secret.secret, mnemonic: secret.mnemonic },
@@ -7698,7 +8217,10 @@ export function useWalletStore() {
           consents,
           epoch,
         });
-        if (entry && passkeyBox) await noteBackupRecovery(entry.id, draft.ready.identity.email);
+        // Filed just now or by an earlier device, as in the password restore.
+        if (entry && backupDoors(passkeyBox ?? backup.box).recovery) {
+          await noteBackupRecovery(entry.id, draft.ready.identity.email);
+        }
         report(EVENT.backupRestored, { category: 'lifecycle', props: { purpose: draft.purpose, passkey: true } });
         await restoreOtherBackups({
           ready: draft.ready,
@@ -7756,6 +8278,7 @@ export function useWalletStore() {
     noteBackupRecovery,
     flashPasskey,
     passkey,
+    setDiagnostics,
     flash,
     t,
   ]);
@@ -7982,7 +8505,10 @@ export function useWalletStore() {
     const h = window.history;
     const depth = histDepthRef.current;
     if (depth === null) {
-      h.replaceState(navState(NAV_SESSION, path), '');
+      // This page load's first path: one entry per place, so the browser's back walks a first
+      // run restored on its step (lib/onboardingKeep.ts) as it walked it before the popup closed.
+      h.replaceState(navState(NAV_SESSION, path.slice(0, 1)), '');
+      for (let i = 1; i < path.length; i++) h.pushState(navState(NAV_SESSION, path.slice(0, i + 1)), '');
       histDepthRef.current = path.length - 1;
       return;
     }
@@ -8020,6 +8546,128 @@ export function useWalletStore() {
     }
     syncHistory([...stackRef.current, navStep === undefined ? { screen } : { screen, step: navStep }]);
   }, [screen, navStep, syncHistory]);
+
+  /*
+   * The first run, kept as it is after every change, so a closed popup or a reload opens it
+   * again as it was (lib/onboardingKeep.ts). Only before any wallet is on the device: a session,
+   * a wallet to unlock, or Welcome again ends it and drops what was kept.
+   *
+   * `firstRunNow` is re-made every render, so the write reads this render's drafts; it is called
+   * from a timer, never during a render (a kept input changes inside a state updater). It stays
+   * idle until the first render after boot, so the restore's own writes cannot overwrite the
+   * record with the empty drafts of the boot render.
+   */
+  const firstRunLiveRef = useRef(false);
+  const firstRunOnDiskRef = useRef(true);
+  const firstRunNow = useRef<() => FirstRun | 'drop' | 'skip'>(() => 'skip');
+  firstRunNow.current = () => {
+    if (!firstRunLiveRef.current || screenRef.current === 'boot') return 'skip';
+    if (rawSession || wallets.length > 0) return 'drop';
+    const path = keepablePath([...stackRef.current, placeNow()]);
+    if (path.length === 0) return 'drop';
+    const now = Date.now();
+    const phrase = draftMadeRef.current && draftHasMnemonic && draftMnemonic ? draftMnemonic : null;
+    if (profileEmailCode && emailCodeAtRef.current?.token !== profileEmailCode.claimToken) {
+      emailCodeAtRef.current = { token: profileEmailCode.claimToken, at: now };
+    }
+    const ready = signInDraft?.purpose === 'onboarding' ? signInDraft.ready : null;
+    if (ready && signInExpiryRef.current?.token !== ready.sessionToken) {
+      signInExpiryRef.current = { token: ready.sessionToken, expiresAt: now + ready.expiresInSeconds * 1000 };
+    }
+    const hasProfile = !!(draftName || draftBirthdate || draftEmail || draftGender || draftMetricsOptIn || draftPromoOptIn);
+    const inputs: Record<string, unknown> = {};
+    for (const key of FIRST_RUN_INPUTS) {
+      const value = keptInput(key);
+      if (value !== undefined) inputs[key] = value;
+    }
+    return {
+      path,
+      draft: {
+        phrase,
+        verify: phrase && verifyTargets.length > 0 ? { targets: verifyTargets, filled: verifyFilled, bank: verifyBank } : null,
+        profile: hasProfile
+          ? {
+              name: draftName,
+              birthdate: draftBirthdate,
+              email: draftEmail,
+              gender: draftGender,
+              metricsOptIn: draftMetricsOptIn,
+              promoOptIn: draftPromoOptIn,
+            }
+          : null,
+        emailCode:
+          profileEmailCode && emailCodeAtRef.current ? { ...profileEmailCode, at: emailCodeAtRef.current.at } : null,
+        emailProof: profileEmailProof,
+        signIn: ready && signInExpiryRef.current ? { ready, expiresAt: signInExpiryRef.current.expiresAt } : null,
+        inputs,
+      },
+    };
+  };
+  const firstRunTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistFirstRun = useCallback(() => {
+    if (firstRunTimer.current !== null) return;
+    firstRunTimer.current = setTimeout(() => {
+      firstRunTimer.current = null;
+      const plan = firstRunNow.current();
+      if (plan === 'skip') return;
+      if (plan === 'drop') {
+        if (!firstRunOnDiskRef.current) return;
+        firstRunOnDiskRef.current = false;
+        void dropFirstRun().catch(() => {});
+        return;
+      }
+      firstRunOnDiskRef.current = true;
+      void keepFirstRun(plan).catch(() => {});
+    }, 0);
+  }, []);
+  useEffect(() => {
+    if (screen === 'boot') return;
+    firstRunLiveRef.current = true;
+    persistFirstRun();
+  }, [
+    screen,
+    navStep,
+    rawSession,
+    wallets.length,
+    draftMnemonic,
+    draftHasMnemonic,
+    verifyTargets,
+    verifyFilled,
+    verifyBank,
+    draftName,
+    draftBirthdate,
+    draftEmail,
+    draftGender,
+    draftMetricsOptIn,
+    draftPromoOptIn,
+    profileEmailCode,
+    profileEmailProof,
+    signInDraft,
+    persistFirstRun,
+  ]);
+  // A kept input changed: the first run keeps its own, an open session its screens' — on a
+  // timer, since the change is announced from inside a state updater.
+  const sessionInputsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistSessionInputs = useCallback(() => {
+    if (sessionInputsTimer.current !== null) return;
+    sessionInputsTimer.current = setTimeout(() => {
+      sessionInputsTimer.current = null;
+      if (!keptRef.current) return;
+      const inputs: Record<string, unknown> = {};
+      for (const key of SESSION_INPUTS) {
+        const value = keptInput(key);
+        if (value !== undefined) inputs[key] = value;
+      }
+      void touchKeptSession({ inputs }).catch(() => {});
+    }, 0);
+  }, []);
+  useEffect(() => {
+    onKeptInputsChange(() => {
+      persistFirstRun();
+      persistSessionInputs();
+    });
+    return () => onKeptInputsChange(null);
+  }, [persistFirstRun, persistSessionInputs]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
@@ -8205,6 +8853,7 @@ export function useWalletStore() {
     setDiagnostics,
     confirmReq,
     ...walletConnect,
+    ...walletConnectPay,
     requestSignature,
     resolveConfirm,
     setWalletAvatar,

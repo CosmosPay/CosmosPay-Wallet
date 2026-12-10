@@ -26,6 +26,8 @@ export type NativeCommand =
   | 'share_text'
   // hardware back button with an empty stack: see src/app/WalletApp.tsx
   | 'app_exit'
+  // back to the site after a WalletConnect link (Android): see src/lib/walletConnectNative.ts
+  | 'app_background'
   // keep the app-data directory out of iCloud: see src/lib/storage.ts
   | 'exclude_from_backup'
   // passkeys through Credential Manager / ASAuthorization: see src/lib/passkey.ts

@@ -18,8 +18,15 @@ const manifest = JSON.parse(await readFile('public/manifest.webmanifest', 'utf8'
   icons: { src: string; sizes: string; type: string; purpose: string }[];
 };
 
+test('the installed app is called by the official name, under the icon too', async () => {
+  // "Cosmos Pay Wallet" is the app's name everywhere (CLAUDE.md); the home screen shows short_name.
+  assert.equal(manifest.name, 'Cosmos Pay Wallet');
+  assert.equal(manifest.short_name, 'Cosmos Pay Wallet');
+  const doc = await readFile('src/app/WalletDocument.astro', 'utf8');
+  assert.match(doc, /<meta name="apple-mobile-web-app-title" content="Cosmos Pay Wallet" \/>/);
+});
+
 test('the manifest has what Chrome needs to offer "Install app"', () => {
-  assert.ok(manifest.name && manifest.short_name);
   assert.equal(manifest.display, 'standalone');
   // Relative, so the same file works at / (dev) and at /wallet/ (production).
   for (const url of [manifest.start_url, manifest.scope, manifest.id, ...manifest.icons.map((i) => i.src)]) {

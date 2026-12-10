@@ -103,9 +103,10 @@ export function Shell({
             nothing left to render. A `hasSession` condition here would be a second
             place to keep that invariant, not a stronger one. */}
         {store && <ConfirmSign store={store} />}
-        {/* A site's WalletConnect proposal or request, over any screen, only inside a session and
-            only on a build that offers WalletConnect; loaded when there is one to show. */}
-        {store?.wcEnabled && store.hasSession && store.wcPending && (
+        {/* A site's WalletConnect proposal, 1-Click Auth or request, over any screen, only inside a
+            session and only on a build that offers WalletConnect; loaded when there is one to show,
+            or when a link from a site waits for one, or sites are offered to follow a switch. */}
+        {store?.wcEnabled && store.hasSession && (store.wcPending || store.wcWait || store.wcMove) && (
           <Suspense fallback={null}>
             <WcHost store={store} />
           </Suspense>

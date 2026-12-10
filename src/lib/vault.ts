@@ -83,7 +83,7 @@ export interface WalletEntry {
   birthdate: string; // ISO "YYYY-MM-DD" (required at signup)
   email: string; // for opt-in linking to Cosmos products (required at signup)
   gender?: Gender; // asked at signup; missing on legacy wallets -> treated as 'x'
-  metricsOptIn?: boolean; // optional consent: anonymous usage metrics
+  metricsOptIn?: boolean; // diagnostics consent as answered at creation (lib/telemetry.ts); checked by default since 2026-12-08
   promoOptIn?: boolean; // optional consent: promotional news & offers
   avatar?: string; // optional profile picture (small data URL)
   createdAt: number;

@@ -1,5 +1,7 @@
 /**
- * Write the two files that let the Android and iOS apps use passkeys for `cosmospay.lat`.
+ * Write the two files that let the Android and iOS apps use passkeys for `cosmospay.lat`, and
+ * open the WalletConnect link `https://cosmospay.lat/wallet/wc` (a site on the same phone
+ * connecting, `src/lib/walletConnectLinks.ts`).
  *
  *   APPLE_TEAM_ID=ABCDE12345 \
  *   ANDROID_CERT_SHA256=AA:BB:…,CC:DD:… \
@@ -12,10 +14,13 @@
  *  - `/.well-known/assetlinks.json`, naming the Android package and the SHA-256 of every
  *    certificate that signs it (the release key, the upload/debug keys you test with, and —
  *    with Play App Signing — Google's key, from Play Console → App integrity). Credential
- *    Manager checks it on every ceremony; without it the answer is a SecurityError.
+ *    Manager checks it on every ceremony; without it the answer is a SecurityError. Android
+ *    also verifies it at install for the App Link (`autoVerify`, from `plugins.deep-link` in
+ *    `src-tauri/tauri.conf.json`); unverified, the link opens the browser instead.
  *  - `/.well-known/apple-app-site-association`, naming `<TEAM_ID>.<bundle id>` under
- *    `webcredentials`. iOS fetches it through Apple's CDN when the app is installed, and
- *    the app must also carry the `webcredentials:` entitlement (`scripts/native-permissions.ts`).
+ *    `webcredentials` and, for the WalletConnect link, under `applinks`. iOS fetches it through
+ *    Apple's CDN when the app is installed, and the app must also carry the `webcredentials:`
+ *    and `applinks:` entitlements (`scripts/native-permissions.ts`).
  *
  * Both must be served from `https://cosmospay.lat/.well-known/` — the relying party itself,
  * not a subdomain — over HTTPS with no redirect, the AASA file with `Content-Type:
@@ -25,6 +30,7 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { PASSKEY_RP_ID } from '../src/constants/passkey.ts';
+import { WC_LINK_HOST, WC_LINK_PATH } from '../src/constants/walletConnect.ts';
 
 const OUT = 'dist/well-known/.well-known';
 
@@ -51,18 +57,27 @@ if (problems.length) {
 
 /**
  * `get_login_creds` is the relation passkeys (and saved passwords) need. `handle_all_urls`
- * is App Links, which this app does not claim — asking for it would make Android try to
- * open every cosmospay.lat link in the wallet.
+ * is App Links: it lets the app verify the intent filter it declares, and that filter names
+ * only `WC_LINK_PATH` (`plugins.deep-link` in tauri.conf.json), so every other cosmospay.lat
+ * link still opens in the browser.
  */
+if (WC_LINK_HOST !== PASSKEY_RP_ID) throw new Error('the WalletConnect link and the passkeys must share one domain for these files');
 const assetlinks = [
   {
-    relation: ['delegate_permission/common.get_login_creds'],
+    relation: ['delegate_permission/common.get_login_creds', 'delegate_permission/common.handle_all_urls'],
     target: { namespace: 'android_app', package_name: bundleId, sha256_cert_fingerprints: certs },
   },
 ];
 
-/** `webcredentials` only: passkeys and passwords, not universal links. */
-const aasa = { webcredentials: { apps: [`${team}.${bundleId}`] } };
+/**
+ * `webcredentials` for passkeys and passwords, and `applinks` for the WalletConnect link alone:
+ * its page and anything under it, never the rest of the site.
+ */
+const appId = `${team}.${bundleId}`;
+const aasa = {
+  applinks: { details: [{ appIDs: [appId], components: [{ '/': WC_LINK_PATH }, { '/': `${WC_LINK_PATH}/*` }] }] },
+  webcredentials: { apps: [appId] },
+};
 
 await mkdir(OUT, { recursive: true });
 await writeFile(`${OUT}/assetlinks.json`, JSON.stringify(assetlinks, null, 2) + '\n');

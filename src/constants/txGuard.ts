@@ -23,7 +23,7 @@
  * its onramp will pay out in, and the wallet signs it. `stellarAddTrustline` still
  * builds the by-hand case locally and still does not come through here.
  */
-export type SignIntent = 'swap' | 'lp-deposit' | 'lp-withdraw' | 'offramp' | 'trustline' | 'recovery' | 'usdt0' | 'cctp' | 'dapp';
+export type SignIntent = 'swap' | 'lp-deposit' | 'lp-withdraw' | 'offramp' | 'trustline' | 'recovery' | 'usdt0' | 'cctp' | 'wc-pay' | 'dapp';
 
 /**
  * Operations that can hand over the account itself, or move value in a way this
@@ -117,6 +117,14 @@ export const ALLOWED_OPS: Record<Exclude<SignIntent, 'dapp'>, readonly string[]>
    * tree a real mainnet transfer recorded. This row is that template's first filter and nothing more.
    */
   cctp: ['invokeHostFunction'],
+  /**
+   * A shop's WalletConnect Pay payment from the Stellar account (`lib/walletConnectPay.ts`): the
+   * gateway builds a classic envelope of ONE `payment` to its transit account (a mainnet payment
+   * recorded on 2026-12-09: 0.01 USDC, no memo, a ten-minute window) and submits it once signed.
+   * Payments only — no path payment, whose cost is a rate rather than a settled amount — bounded
+   * by the amount of the way to pay the person chose on screen, to exactly one third party.
+   */
+  'wc-pay': ['payment'],
 };
 
 /**

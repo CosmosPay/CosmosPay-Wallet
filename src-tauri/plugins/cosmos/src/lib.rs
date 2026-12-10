@@ -70,6 +70,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::auth_delete,
             commands::share_text,
             commands::app_exit,
+            commands::app_background,
             commands::exclude_from_backup,
             commands::passkey_status,
             commands::passkey_create,

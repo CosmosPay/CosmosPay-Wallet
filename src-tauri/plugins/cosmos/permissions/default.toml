@@ -13,6 +13,7 @@ permissions = [
   "allow-auth-delete",
   "allow-share-text",
   "allow-app-exit",
+  "allow-app-background",
   "allow-exclude-from-backup",
   "allow-passkey-status",
   "allow-passkey-create",

@@ -25,3 +25,28 @@ export const KEPT_INPUT = {
   /** Charge with QR: the form (currency, token, amount, description) per mode. */
   chargeDraft: 'charge.draft',
 } as const;
+
+/**
+ * The kept inputs of the first run's steps: these are kept with it, sealed, when the popup
+ * closes (`src/lib/onboardingKeep.ts`). The rest stay in memory.
+ */
+export const FIRST_RUN_INPUTS: readonly string[] = [
+  KEPT_INPUT.backupChoice,
+  KEPT_INPUT.backupSaved,
+  KEPT_INPUT.backupTerms,
+  KEPT_INPUT.signInEmail,
+  KEPT_INPUT.recoverAccount,
+  KEPT_INPUT.restorePasskey,
+];
+
+/**
+ * The kept inputs of the session's screens: kept with the session when the popup closes
+ * (`src/lib/sessionKeep.ts`), for the release that wrote them.
+ */
+export const SESSION_INPUTS: readonly string[] = [
+  KEPT_INPUT.homeTab,
+  KEPT_INPUT.homeNetwork,
+  KEPT_INPUT.rampSide,
+  KEPT_INPUT.rampDraft,
+  KEPT_INPUT.chargeDraft,
+];

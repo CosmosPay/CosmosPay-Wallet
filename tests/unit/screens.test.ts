@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EARN_ENABLED } from '@/constants/features';
+import { EARN_ENABLED, WC_PAY_ENABLED } from '@/constants/features';
 import { EARN_SCREENS, NAV_SCREENS, SCREENS, SCREEN_IDS, TAB_SCREEN, backTarget, canEnter, isScreenOn, type BackContext } from '@/lib/screens';
 
 const ctx = (over: Partial<BackContext> = {}): BackContext => ({
@@ -117,8 +117,11 @@ test('a switched-off section has no way in: history cannot reach any of its scre
     assert.equal(isScreenOn(s), EARN_ENABLED, s);
     if (!EARN_ENABLED) assert.equal(canEnter(s, ctx()), false, s);
   }
-  // only the section itself: every other screen stays reachable
-  for (const s of SCREEN_IDS.filter((id) => !EARN_SCREENS.includes(id))) assert.equal(isScreenOn(s), true, s);
+  // WalletConnect Pay is on trial behind its own switch.
+  assert.equal(isScreenOn('wc-pay'), WC_PAY_ENABLED);
+  if (!WC_PAY_ENABLED) assert.equal(canEnter('wc-pay', ctx()), false);
+  // only those sections: every other screen stays reachable
+  for (const s of SCREEN_IDS.filter((id) => !EARN_SCREENS.includes(id) && id !== 'wc-pay')) assert.equal(isScreenOn(s), true, s);
 });
 
 test('every tab opens a screen that activates it', () => {

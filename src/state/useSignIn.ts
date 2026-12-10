@@ -18,9 +18,12 @@ import { reserveExternalTab, type ExternalTab } from '@/lib/openExternal';
 import {
   SignInError,
   claimSignIn,
+  clearSignInCode,
   clearSignInHandshake,
+  loadSignInCode,
   loadSignInHandshake,
   openSignIn,
+  saveSignInCode,
   saveSignInHandshake,
   mfaSettingsLink,
   waitForSignIn,
@@ -35,19 +38,19 @@ import {
   SIGN_IN_PROVIDERS,
   type SignInMethod,
   type SignInOffer,
+  type SignInPendingCode,
   type SignInPhase,
   type SignInProvider,
   SIGN_IN_SOURCE_ID,
 } from '@/constants/signIn';
 import type { TFn } from '@/lib/i18n';
 
-/** An emailed code the server is waiting for. In memory only — see the header. */
-export interface PendingCode {
-  claimToken: string;
-  email: string;
-  /** How the email was first offered: typed, or a provider that landed on an account. */
-  via: SignInMethod;
-}
+/**
+ * An emailed code the server is waiting for. Kept on disk until it is used or dropped
+ * (`saveSignInCode`): reading the inbox closes an MV3 popup, and the code must still be
+ * typeable when it is opened again. The code itself is never stored.
+ */
+export type PendingCode = SignInPendingCode;
 
 export function useSignIn(
   t: TFn,
@@ -65,7 +68,12 @@ export function useSignIn(
 ) {
   const [phase, setPhase] = useState<SignInPhase>('idle');
   const [url, setUrl] = useState<string | null>(null);
-  const [pendingCode, setPendingCode] = useState<PendingCode | null>(null);
+  const [pendingCode, setPendingCodeState] = useState<PendingCode | null>(null);
+  /** The pending code, on screen and on disk together: one never outlives the other. */
+  const setPendingCode = useCallback((code: PendingCode | null) => {
+    setPendingCodeState(code);
+    void (code ? saveSignInCode(code) : clearSignInCode()).catch(() => {});
+  }, []);
   const [methods, setMethods] = useState<SignInOffer | null>(null);
   const abort = useRef(false);
   /** The provider's tab, while a sign-in started here is open in it: closed when it ends. */
@@ -164,7 +172,7 @@ export function useSignIn(
         closeTab();
       }
     },
-    [fail, flash, succeeded, t, closeTab],
+    [fail, flash, succeeded, t, closeTab, setPendingCode],
   );
 
   /**
@@ -195,15 +203,26 @@ export function useSignIn(
       if (!(await tab.open(opened.authorizationUrl))) flash(t('signin.openFailed'), 'info');
       return finishHandshake(opened.handshake);
     },
-    [fail, finishHandshake, flash, t],
+    [fail, finishHandshake, flash, t, setPendingCode],
   );
 
-  /** Pick up a sign-in a closed popup left open. Null when there is none. */
+  /**
+   * Pick up a sign-in a closed popup left open: a provider still to wait out, or a code the
+   * inbox has (the prompt comes back with it). Null when there is none, or for a code — the
+   * person types it.
+   */
   const resume = useCallback(async (): Promise<SignInReady | null> => {
     const hs = await loadSignInHandshake();
-    if (!hs) return null;
-    abort.current = false;
-    return finishHandshake(hs);
+    if (hs) {
+      abort.current = false;
+      return finishHandshake(hs);
+    }
+    const code = await loadSignInCode().catch(() => null);
+    if (code) {
+      setPendingCodeState(code);
+      setPhase('code');
+    }
+    return null;
   }, [finishHandshake]);
 
   /** Email a sign-in code. */
@@ -221,7 +240,7 @@ export function useSignIn(
         return false;
       }
     },
-    [fail],
+    [fail, setPendingCode],
   );
 
   /** Send the emailed code. `invalid` keeps the prompt; `expired` and `locked` close it. */
@@ -251,7 +270,7 @@ export function useSignIn(
         return null;
       }
     },
-    [pendingCode, fail, flash, succeeded, t],
+    [pendingCode, fail, flash, succeeded, t, setPendingCode],
   );
 
   /** Stop waiting, or drop the code prompt. Nothing server-side needs undoing: both expire. */
@@ -262,7 +281,7 @@ export function useSignIn(
     setUrl(null);
     setPhase('idle');
     void clearSignInHandshake();
-  }, [closeTab]);
+  }, [closeTab, setPendingCode]);
 
   return {
     signInPhase: phase,
