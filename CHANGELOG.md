@@ -2,6 +2,21 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.29.0] - 2026-12-10
+
+### Features
+- Diagnostics on by default for new wallets; register every chain address (c9e6ea4)
+- Address registration follows the diagnostics switch (21fa7b5)
+- The diagnostics switch says it also shares the wallet's addresses (1116fbc)
+- Solana namespace and EIP-5792 calls (21d3318)
+- Links, 1-Click Auth, Link Mode and connection states (152e748)
+- Pay a shop's WalletConnect Pay link (off until PUBLIC_WALLETCONNECT_PAY=on) (947a54b)
+- Views survive a closed popup, the email door files itself, and the extension finds WalletConnect links (ef26408)
+
+### Bug Fixes
+- Every icon is the new C, and the installed app is called Cosmos Pay Wallet (07596ef)
+- Keep the constants import-free for the extension build (f050407)
+
 ## [1.28.0] - 2026-12-08
 
 ### Features
