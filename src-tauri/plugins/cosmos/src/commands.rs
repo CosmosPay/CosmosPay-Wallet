@@ -47,6 +47,12 @@ pub(crate) async fn app_exit<R: Runtime>(app: AppHandle<R>) -> Result<()> {
     app.cosmos().app_exit().await
 }
 
+/// Takes no arguments: it only moves the app behind whatever was in front before it.
+#[tauri::command]
+pub(crate) async fn app_background<R: Runtime>(app: AppHandle<R>) -> Result<()> {
+    app.cosmos().app_background().await
+}
+
 /// Takes no arguments on purpose — the directory is resolved on the Rust side. See
 /// `ExcludeBackupRequest` in `models.rs`.
 #[tauri::command]

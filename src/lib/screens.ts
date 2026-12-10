@@ -17,7 +17,7 @@
  * FALLBACK: the store keeps a real navigation stack and pops it first, so a screen
  * reachable from several places returns to where the user actually came from.
  */
-import { EARN_ENABLED } from '@/constants/features';
+import { EARN_ENABLED, WC_PAY_ENABLED } from '@/constants/features';
 
 export type Tab = 'home' | 'wallet' | 'earn' | 'markets' | 'profile';
 
@@ -69,6 +69,7 @@ export const SCREEN_IDS = [
   'ramp',
   'charge',
   'wc-pair',
+  'wc-pay',
   'sign-tx',
   'add-network',
   'add-asset',
@@ -211,6 +212,8 @@ export const SCREENS: Record<Screen, ScreenDef> = {
   charge: { back: 'home' },
   // WalletConnect: pair with a site by its `wc:` link (features/walletconnect).
   'wc-pair': { back: 'settings' },
+  // WalletConnect Pay: a shop's payment link, scanned or pasted (on trial, `WC_PAY_ENABLED`).
+  'wc-pay': { back: 'home' },
 
   // settings
   settings: { back: profileOrHome },
@@ -292,6 +295,7 @@ export const EARN_SCREENS: readonly Screen[] = ['earn', 'defindex', 'liquidity',
 
 /** Whether a screen can be reached at all: a switched-off section (constants/features.ts) cannot. */
 export function isScreenOn(screen: Screen): boolean {
+  if (screen === 'wc-pay') return WC_PAY_ENABLED;
   return EARN_ENABLED || !EARN_SCREENS.includes(screen);
 }
 

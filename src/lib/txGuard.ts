@@ -847,6 +847,14 @@ export type GuardOptions =
       maxSend: AmountBound;
     })
   | (GuardBase & {
+      intent: 'wc-pay';
+      /**
+       * The amount of the way to pay the person chose, in its asset (`payStellarBound`): what the
+       * payment screen showed before "Pay". Enforced against the TOTAL leaving, like the off-ramp.
+       */
+      maxSend: AmountBound;
+    })
+  | (GuardBase & {
       intent: 'lp-deposit';
       /**
        * The two sides the user confirmed: each asset paired with the ceiling shown
@@ -1616,7 +1624,7 @@ export function assertSafeToSign(cfg: NetConfig, xdr: string, opts: GuardOptions
 
   /* --------------------------- per-operation checks --------------------------- */
   const allowed = ALLOWED_OPS[opts.intent];
-  const maxSend = opts.intent === 'swap' || opts.intent === 'offramp' ? opts.maxSend : null;
+  const maxSend = opts.intent === 'swap' || opts.intent === 'offramp' || opts.intent === 'wc-pay' ? opts.maxSend : null;
   const minReceive = opts.intent === 'swap' ? opts.minReceive : null;
   const commission = opts.intent === 'swap' ? opts.commission : null;
   // Withdraw names its pool; deposit DERIVES it from the two confirmed assets. Either

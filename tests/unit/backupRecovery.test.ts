@@ -16,6 +16,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import {
   joinKey,
   joinShares,
+  needsEmailDoor,
   newRecoveryKey,
   pickRecoveryPrimary,
   signInBackups,
@@ -159,4 +160,15 @@ test('a password reset replaces only the forgotten password', async () => {
 test('a reset with a key that does not open the box changes nothing', async () => {
   const box = await sealBackup(SECRET, { password: 'Forgotten-Pass-1', recovery: newRecoveryKey() }, ADDRESS);
   await assert.rejects(resetBackupPassword(box, newRecoveryKey(), 'Brand-New-Pass-2'), BackupRecoveryError);
+});
+
+test('a backed-up wallet with an inbox and no recorded door needs one, and nothing else does', () => {
+  // The store files the door by itself for exactly these, at the next unlock: a wallet that
+  // has it recorded is never re-sealed, and one with no backup or no inbox has nothing to file.
+  assert.equal(needsEmailDoor({ cloudBackup: true, email: 'ana@example.com' }), true);
+  assert.equal(needsEmailDoor({ cloudBackup: true, email: 'ana@example.com', backupRecoveryEmail: 'ana@example.com' }), false);
+  assert.equal(needsEmailDoor({ cloudBackup: false, email: 'ana@example.com' }), false);
+  assert.equal(needsEmailDoor({ email: 'ana@example.com' }), false);
+  assert.equal(needsEmailDoor({ cloudBackup: true, email: '   ' }), false);
+  assert.equal(needsEmailDoor({ cloudBackup: true }), false);
 });

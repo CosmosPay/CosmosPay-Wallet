@@ -7,13 +7,17 @@
  */
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_VERSION } from '@/constants/app';
 import { EARN_ENABLED } from '@/constants/features';
+import { KEPT_INPUT } from '@/constants/keptInputs';
 import { importVaultKey, newKdfParams } from '@/lib/crypto';
 import {
   dropKeptSession,
   isLive,
   keepSession,
+  landingPlace,
   landingScreen,
+  readKeptInputs,
   restoreKeptSession,
   setKeepBackend,
   touchKeptSession,
@@ -103,3 +107,41 @@ test('the landing screen: the one it was on, unless it needs a flow it no longer
     assert.equal(landingScreen({ screen: 'lp-deposit', tab: 'earn' }), 'home');
   }
 });
+
+test('the landing place: the same step, and the way back through what can be shown again', () => {
+  // Settings on a step of its own, reached from More: both come back.
+  assert.deepEqual(
+    landingPlace({ screen: 'settings', tab: 'profile', step: 'privacy', path: [{ screen: 'home' }, { screen: 'profile' }] }),
+    { screen: 'settings', step: 'privacy', stack: [{ screen: 'home' }, { screen: 'profile' }] },
+  );
+  // A place behind it that needed a flow's passing data is skipped, the rest kept in order.
+  assert.deepEqual(
+    landingPlace({ screen: 'settings', tab: 'profile', path: [{ screen: 'home' }, { screen: 'confirm' }, { screen: 'profile' }] }),
+    { screen: 'settings', stack: [{ screen: 'home' }, { screen: 'profile' }] },
+  );
+  // A screen that comes back as its tab comes back with nothing behind it and no step.
+  assert.deepEqual(landingPlace({ screen: 'confirm', tab: 'home', step: 'review', path: [{ screen: 'home' }] }), { screen: 'home', stack: [] });
+  assert.deepEqual(landingPlace(null), { screen: 'home', stack: [] });
+});
+
+test('a kept step or path this build would not write is left out', async () => {
+  await keepSession('w1', await vaultKey(), DAY, {
+    screen: 'settings',
+    tab: 'profile',
+    step: 'Not A Step',
+    path: [{ screen: 'home' }, { screen: 'nowhere' } as never, { screen: 'profile', step: '<b>' }],
+  });
+  const kept = await restoreKeptSession();
+  assert.deepEqual(kept?.place, { screen: 'settings', tab: 'profile', path: [{ screen: 'home' }, { screen: 'profile' }] });
+});
+
+test('what the screens chose comes back for the release that wrote it, and only its own keys', async () => {
+  await keepSession('w1', await vaultKey(), DAY, { screen: 'home', tab: 'home' });
+  await touchKeptSession({ inputs: { [KEPT_INPUT.homeTab]: 'activity', [KEPT_INPUT.signInEmail]: 'a@b.co' } });
+  const kept = await restoreKeptSession();
+  assert.deepEqual(kept?.inputs, { [KEPT_INPUT.homeTab]: 'activity' });
+  // Written by another release: a component reads it as the shape it writes, so it is left out.
+  assert.deepEqual(readKeptInputs({ version: `${APP_VERSION}-other`, values: { [KEPT_INPUT.homeTab]: 'activity' } }), {});
+  assert.deepEqual(readKeptInputs(undefined), {});
+});
+

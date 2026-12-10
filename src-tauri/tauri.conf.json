@@ -42,6 +42,15 @@
       "assetProtocol": { "enable": false }
     }
   },
+  "plugins": {
+    "deep-link": {
+      "mobile": [
+        { "scheme": ["cosmospaywallet"], "appLink": false },
+        { "scheme": ["wc"], "appLink": false },
+        { "scheme": ["https"], "host": "cosmospay.lat", "pathPrefix": ["/wallet/wc"], "appLink": true }
+      ]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

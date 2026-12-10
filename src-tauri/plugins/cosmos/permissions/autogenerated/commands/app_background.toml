@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-app-background"
+description = "Enables the app_background command without any pre-configured scope."
+commands.allow = ["app_background"]
+
+[[permission]]
+identifier = "deny-app-background"
+description = "Denies the app_background command without any pre-configured scope."
+commands.deny = ["app_background"]

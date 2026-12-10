@@ -7,6 +7,7 @@ import { PrimaryButton, GhostButton } from '@/ui/Buttons';
 import { Spinner } from '@/ui/Spinner';
 import { ScanIcon } from '@/ui/Icons';
 import { parseWcUri } from '@/lib/walletConnect';
+import { parsePayLink } from '@/lib/walletConnectPay';
 import '@/styles/features/walletconnect/wc-pair.css';
 
 /**
@@ -17,11 +18,17 @@ import '@/styles/features/walletconnect/wc-pair.css';
 export function WcPair({ store }: { store: WalletStore }) {
   const t = store.t;
   const [uri, setUri] = useState('');
-  const valid = parseWcUri(uri) !== null;
+  // A shop's payment link pasted here opens the payment (WalletConnect Pay, on trial).
+  const payment = store.wcPayEnabled && parsePayLink(uri) !== null;
+  const valid = payment || parseWcUri(uri) !== null;
   const waiting = store.wcPairing;
 
   const connect = async () => {
     if (!valid || waiting) return;
+    if (payment) {
+      if (store.wcPayOpen(uri)) setUri('');
+      return;
+    }
     if (await store.wcPair(uri)) setUri('');
   };
 
@@ -55,7 +62,7 @@ export function WcPair({ store }: { store: WalletStore }) {
       <div className="spacer" />
       <div className="kb-dock">
         <PrimaryButton type="submit" disabled={!valid || waiting}>
-          {waiting ? <Spinner /> : t('wc.connect')}
+          {waiting ? <Spinner /> : t(payment ? 'wc.pay.open' : 'wc.connect')}
         </PrimaryButton>
       </div>
     </form>

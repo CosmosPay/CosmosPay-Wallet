@@ -1,5 +1,7 @@
 /* src/features/walletconnect/WcReview.tsx — what a site asked, in rows between lines: the
-   transaction, the decoded call, the message or the typed data as it will be signed. */
+   transaction, the decoded call, the message or the typed data as it will be signed. The same rows
+   dress a Solana request (src/features/walletconnect/WcSolanaRequest.tsx: each transaction and its
+   instructions) and an EIP-5792 batch (src/features/walletconnect/WcCallsRequest.tsx: every call). */
 .wc-review {
   gap: 12px;
 }

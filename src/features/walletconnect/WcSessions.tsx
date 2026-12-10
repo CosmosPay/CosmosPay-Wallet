@@ -33,7 +33,7 @@ export function WcSessions({ store }: { store: WalletStore }) {
             <div className="min0 col wc-sessions-text">
               <span className="wc-sessions-name">{s.peer.name || s.peer.host}</span>
               <span className="wc-sessions-sub">
-                {[s.peer.host, s.account ? shortAddr(s.account, 6, 4) : null, s.current ? s.chains.map(chainName).join(', ') : t('wc.otherWallet')]
+                {[s.peer.host, s.account ? shortAddr(s.account, 6, 4) : null, s.current ? [...s.chains.map(chainName), ...(s.solana ? [store.networkName('solana')] : [])].join(', ') : t('wc.otherWallet')]
                   .filter(Boolean)
                   .join(' · ')}
               </span>

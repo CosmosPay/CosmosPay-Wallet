@@ -48,6 +48,21 @@ export function newRecoveryKey(): Uint8Array {
 }
 
 /**
+ * Whether a wallet's backup still lacks its email door here: the wallet is backed up, it has
+ * an inbox to file the halves under, and no door is recorded on this device. The store files
+ * one for each such wallet by itself the next time the device opens with what seals a backup
+ * (the user's call, 2026-12-09: a sign-in protects the account without asking, and the person
+ * is never asked about it again).
+ */
+export function needsEmailDoor(entry: {
+  email?: string;
+  cloudBackup?: boolean;
+  backupRecoveryEmail?: string;
+}): boolean {
+  return !!entry.cloudBackup && !!entry.email?.trim() && !entry.backupRecoveryEmail;
+}
+
+/**
  * File the halves of `key` for `address` — one per server, each under that server's own
  * SEP-10 token of the account — replacing any halves filed before.
  *
