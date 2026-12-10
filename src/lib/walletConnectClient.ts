@@ -11,8 +11,11 @@
  * what a request asks and whether it may be signed is `src/lib/evmReview.ts`.
  */
 import type { WalletKitTypes } from '@reown/walletkit';
-import { WC_DEFAULT_PROJECT_ID, WC_METADATA } from '@/constants/walletConnect';
+import { WC_DEFAULT_PROJECT_ID } from '@/constants/walletConnect';
+import { buildKind } from '@/lib/platform';
 import type { WcError, WcSupported } from '@/lib/walletConnect';
+import { wcMetadataFor } from '@/lib/walletConnectLinks';
+import { installLinkModeTransport } from '@/lib/walletConnectNative';
 
 const ENV = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
 
@@ -39,8 +42,11 @@ export function wcClient(): Promise<Kit> {
   if (!projectId) return Promise.reject(new Error('WalletConnect is not configured.'));
   client ??= (async () => {
     const [{ Core }, { WalletKit }] = await Promise.all([import('@walletconnect/core'), import('@reown/walletkit')]);
+    // Link Mode answers by link on the phone apps; the SDK looks for the transport when it answers.
+    installLinkModeTransport();
     const core = new Core({ projectId });
-    return WalletKit.init({ core, metadata: { ...WC_METADATA, icons: [...WC_METADATA.icons] } });
+    // The phone apps also say how a site opens them again, and that they take Link Mode (`wcMetadataFor`).
+    return WalletKit.init({ core, metadata: wcMetadataFor(buildKind()) });
   })().catch((e: unknown) => {
     client = null;
     throw e;
@@ -48,14 +54,69 @@ export function wcClient(): Promise<Kit> {
   return client;
 }
 
+type PayClient = InstanceType<(typeof import('@walletconnect/pay'))['WalletConnectPay']>;
+
+let payClient: Promise<PayClient> | null = null;
+
+/**
+ * WalletConnect Pay's client (`src/state/useWalletConnectPay.ts`), on its own: a payment needs no
+ * relay socket and no session, so it does not start WalletKit. Its app id is the project id, the
+ * "WalletConnect Pay ID" the dashboard shows once Pay is set up for the project (before that the
+ * gateway answers "Invalid API key"). Loaded on first use (it carries a WebAssembly module); a
+ * failed start is forgotten, so the next use retries.
+ */
+export function wcPayClient(): Promise<PayClient> {
+  const projectId = wcProjectId();
+  if (!projectId) return Promise.reject(new Error('WalletConnect is not configured.'));
+  payClient ??= (async () => {
+    const { WalletConnectPay } = await import('@walletconnect/pay');
+    if (!WalletConnectPay.isAvailable()) throw new Error('WalletConnect Pay is not available here.');
+    return new WalletConnectPay({ appId: projectId, logger: 'silent' });
+  })().catch((e: unknown) => {
+    payClient = null;
+    throw e;
+  });
+  return payClient;
+}
+
+export type WcPayOptions = Awaited<ReturnType<PayClient['getPaymentOptions']>>;
+export type WcPayOption = WcPayOptions['options'][number];
+export type WcPayConfirm = Awaited<ReturnType<PayClient['confirmPayment']>>;
+
 export type WcProposalEvent = WalletKitTypes.SessionProposal;
 export type WcRequestEvent = WalletKitTypes.SessionRequest;
+export type WcAuthEvent = WalletKitTypes.SessionAuthenticate;
 export type WcSession = ReturnType<Kit['getActiveSessions']>[string];
+export type WcKit = Kit;
 
-/** The SDK's own namespace builder (CAIP-25's required/optional rules), from `supported`. */
-export async function wcApprovedNamespaces(proposal: WcProposalEvent['params'], supported: WcSupported) {
+/**
+ * Hand the SDK a Link Mode envelope, as if the relay had delivered it (what the SDK itself does
+ * on React Native when the app is opened by the link): a session it belongs to is marked as
+ * answered by link, so the answer goes back the same way.
+ */
+export function wcDispatchEnvelope(kit: Kit, topic: string, message: string): void {
+  const sign = kit.engine.signClient;
+  const sessionExists = sign.session.keys.includes(topic);
+  if (sessionExists) void sign.session.update(topic, { transportType: 'link_mode' }).catch(() => {});
+  kit.core.dispatchEnvelope({ topic, message, sessionExists });
+}
+
+/** Follow the relay's socket: up or down. Returns the unsubscribe. */
+export function wcOnRelay(kit: Kit, fn: (up: boolean) => void): () => void {
+  const up = () => fn(true);
+  const down = () => fn(false);
+  kit.core.relayer.on('relayer_connect', up);
+  kit.core.relayer.on('relayer_disconnect', down);
+  return () => {
+    kit.core.relayer.off('relayer_connect', up);
+    kit.core.relayer.off('relayer_disconnect', down);
+  };
+}
+
+/** The SDK's own namespace builder (CAIP-25's required/optional rules), from what the wallet supports per namespace. */
+export async function wcApprovedNamespaces(proposal: WcProposalEvent['params'], supported: Record<string, WcSupported>) {
   const { buildApprovedNamespaces } = await import('@walletconnect/utils');
-  return buildApprovedNamespaces({ proposal, supportedNamespaces: { eip155: supported } });
+  return buildApprovedNamespaces({ proposal, supportedNamespaces: supported });
 }
 
 /** A JSON-RPC result for request `id`. */

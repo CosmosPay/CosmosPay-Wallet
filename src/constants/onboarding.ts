@@ -26,3 +26,14 @@ export const PWD_MIN_LEN = 8;
  */
 export const PROFILE_STEPS = ['name', 'email', 'code', 'about', 'optional'] as const;
 export type ProfileStep = (typeof PROFILE_STEPS)[number];
+
+/**
+ * How long a first run is kept after its last change (`src/lib/onboardingKeep.ts`): every step
+ * comes back on the same device for a day, the kept session's default auto-lock. A finished
+ * sign-in and a proven inbox go sooner, when their session token does; an emailed code after
+ * the server's 15 minutes.
+ */
+export const FIRST_RUN_KEEP_MS = 24 * 60 * 60 * 1000;
+
+/** The longest path kept: the onboarding is a few steps deep, anything longer was not written here. */
+export const FIRST_RUN_MAX_PLACES = 24;

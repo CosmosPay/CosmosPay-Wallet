@@ -26,6 +26,10 @@ export const TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuE
 export const ASSOCIATED_TOKEN_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 /** The wrapped-SOL mint: SOL held as an SPL token, 1:1 with lamports. */
 export const WRAPPED_SOL_MINT = 'So11111111111111111111111111111111111111112';
+export const COMPUTE_BUDGET_PROGRAM_ID = 'ComputeBudget111111111111111111111111111111';
+export const ADDRESS_LOOKUP_TABLE_PROGRAM_ID = 'AddressLookupTab1e1111111111111111111111111';
+/** The SPL Memo program, current and first version. */
+export const MEMO_PROGRAM_IDS: readonly string[] = ['MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr', 'Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo'];
 
 /** Base58 → 32 bytes, or a throw: every Solana address is exactly that. */
 export function solanaKey(address: string): Uint8Array {
@@ -159,6 +163,104 @@ export function messageAccounts(message: Uint8Array): { writable: string[]; look
   return { writable, lookups };
 }
 
+/** One compiled instruction: its program and accounts as indexes into the message's account list. */
+export interface CompiledInstruction {
+  program: number;
+  accounts: number[];
+  data: Uint8Array;
+}
+
+/** A message read whole: what a site's transaction asks, before any account is resolved. */
+export interface SolanaMessage {
+  version: 'legacy' | 0;
+  /** Signatures it needs, and how many of those signers and of the other keys are read-only. */
+  required: number;
+  readonlySigned: number;
+  readonlyUnsigned: number;
+  /** The static keys, base58: the signers first, in signature order. */
+  keys: string[];
+  blockhash: string;
+  instructions: CompiledInstruction[];
+  /** v0 only: the lookup-table entries it loads, writable ones first. */
+  lookups: TableLookup[];
+}
+
+/**
+ * A legacy or v0 message, read to its last byte: every field in range and nothing after it. A
+ * message that does not parse exactly is refused, never read in part.
+ */
+export function parseSolanaMessage(message: Uint8Array): SolanaMessage {
+  const need = (end: number) => {
+    if (end > message.length) throw new Error('message runs past its end');
+  };
+  let at = 0;
+  need(1);
+  const v0 = (message[0] & 0x80) !== 0;
+  if (v0) {
+    if (message[0] !== 0x80) throw new Error('unsupported message version');
+    at = 1;
+  }
+  need(at + 3);
+  const [required, readonlySigned, readonlyUnsigned] = [message[at], message[at + 1], message[at + 2]];
+  const [keyCount, keysStart] = readShortVec(message, at + 3);
+  need(keysStart + keyCount * 32 + 32);
+  if (required === 0 || required > keyCount || readonlySigned >= required || readonlyUnsigned > keyCount - required) {
+    throw new Error('message header does not fit its keys');
+  }
+  const keys = Array.from({ length: keyCount }, (_, i) => base58.encode(message.subarray(keysStart + i * 32, keysStart + (i + 1) * 32)));
+  at = keysStart + keyCount * 32;
+  const blockhash = base58.encode(message.subarray(at, at + 32));
+  at += 32;
+  const [ixCount, ixStart] = readShortVec(message, at);
+  at = ixStart;
+  const instructions: CompiledInstruction[] = [];
+  for (let i = 0; i < ixCount; i += 1) {
+    need(at + 1);
+    const program = message[at];
+    const [accountCount, accountsStart] = readShortVec(message, at + 1);
+    need(accountsStart + accountCount);
+    const accounts = [...message.subarray(accountsStart, accountsStart + accountCount)];
+    const [dataLen, dataStart] = readShortVec(message, accountsStart + accountCount);
+    need(dataStart + dataLen);
+    instructions.push({ program, accounts, data: message.slice(dataStart, dataStart + dataLen) });
+    at = dataStart + dataLen;
+  }
+  const lookups: TableLookup[] = [];
+  if (v0) {
+    const [count, start] = readShortVec(message, at);
+    at = start;
+    for (let i = 0; i < count; i += 1) {
+      need(at + 32);
+      const table = base58.encode(message.subarray(at, at + 32));
+      const [w, wStart] = readShortVec(message, at + 32);
+      need(wStart + w);
+      const writable = [...message.subarray(wStart, wStart + w)];
+      const [r, rStart] = readShortVec(message, wStart + w);
+      need(rStart + r);
+      lookups.push({ table, writable, readonly: [...message.subarray(rStart, rStart + r)] });
+      at = rStart + r;
+    }
+  }
+  if (at !== message.length) throw new Error('bytes after the message');
+  return { version: v0 ? 0 : 'legacy', required, readonlySigned, readonlyUnsigned, keys, blockhash, instructions, lookups };
+}
+
+/**
+ * Whether `bytes` read as a Solana transaction or as the message one signs: a signature over them
+ * would then be a transaction's signature, so they are never signed as a "message".
+ */
+export function isSolanaTxOrMessage(bytes: Uint8Array): boolean {
+  for (const attempt of [() => parseSolanaMessage(bytes), () => parseSolanaMessage(parseSolanaTx(bytes).message)]) {
+    try {
+      attempt();
+      return true;
+    } catch {
+      /* not this shape */
+    }
+  }
+  return false;
+}
+
 /** The addresses stored in a lookup table account (after its 56-byte header). */
 export function lookupTableAddresses(data: Uint8Array): string[] {
   const out: string[] = [];
@@ -170,16 +272,26 @@ export function lookupTableAddresses(data: Uint8Array): string[] {
  * Sign a transaction whose ONLY signer is `owner` (the fee payer too). Anything with a
  * second signer is refused: this wallet cannot vouch for a key it does not hold, and a
  * swap never needs one. Returns the signed wire bytes and the transaction id.
+ *
+ * `cosigned` is for a transaction a SITE built (WalletConnect, `lib/solanaDappSign.ts`): `owner`
+ * must be one of its signers, and only its own slot is written; the others stay as the site sent
+ * them. `signature` is this wallet's; `id` is still the first signature (the transaction's id).
  */
-export function signSolanaTx(wire: Uint8Array, secret: Uint8Array, owner: string): { signed: Uint8Array; id: string } {
+export function signSolanaTx(
+  wire: Uint8Array,
+  secret: Uint8Array,
+  owner: string,
+  opts: { cosigned?: boolean } = {},
+): { signed: Uint8Array; id: string; signature: string } {
   const tx = parseSolanaTx(wire);
-  if (tx.signers.length !== 1 || tx.signers[0] !== owner) {
-    throw new Error('The transaction must be signed by this wallet alone');
+  const slot = tx.signers.indexOf(owner);
+  if (opts.cosigned ? slot < 0 : tx.signers.length !== 1 || slot !== 0) {
+    throw new Error(opts.cosigned ? 'The transaction does not need this wallet signature' : 'The transaction must be signed by this wallet alone');
   }
   const signature = ed25519.sign(tx.message, secret);
   const signed = Uint8Array.from(wire);
-  signed.set(signature, tx.sigStart);
-  return { signed, id: base58.encode(signature) };
+  signed.set(signature, tx.sigStart + slot * 64);
+  return { signed, id: base58.encode(signed.subarray(tx.sigStart, tx.sigStart + 64)), signature: base58.encode(signature) };
 }
 
 /* ---------------------------- token accounts ----------------------------- */

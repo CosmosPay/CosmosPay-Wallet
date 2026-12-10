@@ -18,7 +18,7 @@ type TFn = (key: string, params?: Record<string, string | number>) => string;
  * is `lib/evmReview.ts`, the same as the extension's approval window; its warnings are shown by
  * the sheet, outside the scrolling rows, where they cannot be missed.
  */
-export function WcReview({ review, t, num }: { review: EvmReview; t: TFn; num: NumberFormat }) {
+export function WcReview({ review, t, num, bare = false }: { review: EvmReview; t: TFn; num: NumberFormat; /** Without the network and account rows: a batch states them once. */ bare?: boolean }) {
   const { request, chain, env, call } = review;
   const def = chain ? networkDefOn(chain.network, env) : null;
   const coin = def?.coin ?? '';
@@ -35,8 +35,12 @@ export function WcReview({ review, t, num }: { review: EvmReview; t: TFn; num: N
   return (
     <div className="wc-review col">
       <div className="wc-review-card">
-        <KVRow label={t('approve.rowNetwork')} value={chain ? networkNameOn(chain.network, env) : '—'} />
-        <KVRow label={t('approve.evm.rowAccount')} value={review.account ? short(review.account) : '—'} mono />
+        {!bare && (
+          <>
+            <KVRow label={t('approve.rowNetwork')} value={chain ? networkNameOn(chain.network, env) : '—'} />
+            <KVRow label={t('approve.evm.rowAccount')} value={review.account ? short(review.account) : '—'} mono />
+          </>
+        )}
         {tx && chain && (
           <>
             <KVRow label={t('approve.evm.rowTo')} value={short(tx.to)} mono />

@@ -10219,6 +10219,213 @@
         ]
       }
     },
+    "/v1/wallet/addresses": {
+      "put": {
+        "description": "Stores the address the wallet derives on each chain from its seed, beside the account. No session: the account and every listed address sign the SAME bytes, each with its own key:\n\n```\nCosmos Pay Wallet addresses\naccount: {account}\naddresses: {sha256 hex of the list}\nat: {signedAt}\n```\n\nThe list is each entry as `{chain}:{address}` (EIP-55 on Monad and Arc), sorted, joined by `\\n`; on a Solana, Monad or Arc account a `chain: {chain}` line follows the first one, and in a wallet app (`X-Cosmos-App`) an `app: {appId}` line comes right after it, before `chain:`. One signature that does not verify refuses the whole list; each listed chain is upserted, and a chain left out keeps its address.\n\nRequires the `payments:write` scope. The shared public key may call it.",
+        "operationId": "WalletBackupController_replaceAddresses_v1",
+        "parameters": [
+          {
+            "name": "X-Cosmos-App",
+            "in": "header",
+            "description": "A wallet app’s id, sent from the app’s own pages: the sign-in then runs in that app, with its own accounts and backups, and only from one of its `allowedOrigins` (the browser’s `Origin`). Omit it for the Cosmos Pay Wallet.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceWalletAddressesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletAddressesStoredEntity"
+                }
+              }
+            },
+            "headers": {
+              "ratelimit-limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 30
+                }
+              },
+              "ratelimit-remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer",
+                  "example": 0
+                }
+              },
+              "ratelimit-reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer",
+                  "example": 42
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`wallet_signature_invalid`: The signature does not verify, or its timestamp is out of window\n\n`validation_failed`: The body, query or headers failed validation\n\n`wallet_app_unavailable`: No active isolated wallet app by that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "wallet_signature_invalid": {
+                    "summary": "wallet_signature_invalid: The signature does not verify, or its timestamp is out of window",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "wallet_signature_invalid",
+                      "error": "Bad Request",
+                      "message": "The signature of the solana address does not verify against it.",
+                      "path": "/v1/wallet/addresses",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "validation_failed": {
+                    "summary": "validation_failed: The body, query or headers failed validation",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "validation_failed",
+                      "error": "Bad Request",
+                      "message": [
+                        "addresses must list each chain once"
+                      ],
+                      "path": "/v1/wallet/addresses",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "wallet_app_unavailable": {
+                    "summary": "wallet_app_unavailable: No active isolated wallet app by that id",
+                    "value": {
+                      "statusCode": 400,
+                      "code": "wallet_app_unavailable",
+                      "error": "Bad Request",
+                      "message": "No active isolated wallet app by that id. Check X-Cosmos-App, and that the app is not disabled or in shared mode.",
+                      "path": "/v1/wallet/auth/oauth/authorize",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`wallet_app_origin_not_allowed`: The page calling is not one of the app’s origins\n\n`insufficient_scope`: The API key does not hold the scope this route requires\n\n`gateway_required`: The request did not arrive through the APISIX gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "wallet_app_origin_not_allowed": {
+                    "summary": "wallet_app_origin_not_allowed: The page calling is not one of the app’s origins",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "wallet_app_origin_not_allowed",
+                      "error": "Forbidden",
+                      "message": "This page’s origin is not one of the app’s allowed origins. Add it to the app on the developer platform.",
+                      "path": "/v1/wallet/auth/oauth/authorize",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "insufficient_scope": {
+                    "summary": "insufficient_scope: The API key does not hold the scope this route requires",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "insufficient_scope",
+                      "error": "Forbidden",
+                      "message": "This API key is missing the required scope(s): swaps:write",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  },
+                  "gateway_required": {
+                    "summary": "gateway_required: The request did not arrive through the APISIX gateway",
+                    "value": {
+                      "statusCode": 403,
+                      "code": "gateway_required",
+                      "error": "Forbidden",
+                      "message": "Request did not originate from the gateway",
+                      "path": "/v1/swaps",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`wallet_account_mismatch`: No account of this realm signs in with the wallet that signed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBodyEntity"
+                },
+                "examples": {
+                  "wallet_account_mismatch": {
+                    "summary": "wallet_account_mismatch: No account of this realm signs in with the wallet that signed",
+                    "value": {
+                      "statusCode": 404,
+                      "code": "wallet_account_mismatch",
+                      "error": "Not Found",
+                      "message": "No account is attached to that wallet.",
+                      "path": "/v1/wallet/addresses",
+                      "timestamp": "2026-09-01T12:00:00.000Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/UpstreamUnavailable"
+          }
+        },
+        "summary": "Record the wallet’s address on every chain",
+        "tags": [
+          "wallet-auth"
+        ],
+        "x-cosmos-public-key": true,
+        "x-cosmos-rate-limit": [
+          {
+            "name": "wallet-addresses",
+            "limit": 20,
+            "windowMs": 600000
+          }
+        ],
+        "x-cosmos-scopes": [
+          "payments:write"
+        ],
+        "x-cosmos-upstream": [
+          "Horizon"
+        ]
+      }
+    },
     "/v1/wallet/recovery/setup": {
       "post": {
         "description": "Send the session token as `X-Wallet-Session: {sessionToken}`. The gateway strips `Authorization`. The signature covers exactly:\n\n```\nCosmos Pay Wallet recovery setup\naccount: {stellarAddress}\nsigners: {signerA},{signerB}\nat: {signedAt}\n```\n\nThe envelope comes back signed by the sponsor only. Once per account: refused when the account already has a signer besides its master key, and for a session from a wallet app.\n\nRequires the `payments:write` scope. The shared public key may call it.",
@@ -40244,6 +40451,103 @@
           "address",
           "stellarAddress",
           "updatedAt"
+        ]
+      },
+      "WalletAddressEntryDto": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "enum": [
+              "stellar",
+              "solana",
+              "monad",
+              "arc"
+            ],
+            "example": "solana",
+            "description": "The chain this address is on."
+          },
+          "address": {
+            "type": "string",
+            "description": "The wallet’s address on `chain`, derived from the same seed as the account: Stellar G…, Solana base58, Monad and Arc 0x… (stored in its EIP-55 spelling).",
+            "example": "7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV"
+          },
+          "signature": {
+            "type": "string",
+            "description": "Signature by THIS address’s key over the same challenge the account signs, encoded as for sign-in on its chain."
+          }
+        },
+        "description": "One of the wallet's addresses, on one chain, with that address's own signature over the addresses challenge.",
+        "required": [
+          "chain",
+          "address",
+          "signature"
+        ]
+      },
+      "ReplaceWalletAddressesDto": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string",
+            "enum": [
+              "stellar",
+              "solana",
+              "monad",
+              "arc"
+            ],
+            "default": "stellar",
+            "description": "Chain the account is on. Omit for Stellar. Solana signs the challenge with ed25519 over its UTF-8 bytes; Monad and Arc with EIP-191 `personal_sign`."
+          },
+          "account": {
+            "type": "string",
+            "description": "The account’s sign-in address on `chain`: Stellar G…, Solana base58, Monad and Arc 0x….",
+            "example": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+          },
+          "signedAt": {
+            "type": "string",
+            "example": "2026-01-02T03:04:05Z",
+            "description": "When the challenge was signed: an ISO 8601 instant in UTC (`Z`), at most millisecond precision; it must be close to the server's clock."
+          },
+          "signature": {
+            "type": "string",
+            "description": "The account’s signature over the addresses challenge, encoded as for sign-in."
+          },
+          "addresses": {
+            "description": "From 1 to 8 entries, at most one per chain. An entry on the account’s own chain must be the account itself.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WalletAddressEntryDto"
+            }
+          },
+          "network": {
+            "type": "string",
+            "enum": [
+              "public",
+              "testnet"
+            ],
+            "description": "The ledger the account's signers are read from (a recovered account's key signs for it on the ledger it was re-keyed on). Omit for the default."
+          }
+        },
+        "description": "Records the wallet's address on every chain it derives one on, signed by the account and by each address.",
+        "required": [
+          "account",
+          "signedAt",
+          "signature",
+          "addresses"
+        ]
+      },
+      "WalletAddressesStoredEntity": {
+        "type": "object",
+        "properties": {
+          "stored": {
+            "type": "number",
+            "example": 4,
+            "description": "How many addresses were stored: every entry of the request. Chains it did not list keep what they had."
+          }
+        },
+        "description": "Confirmation that the wallet's addresses were stored.",
+        "required": [
+          "stored"
         ]
       },
       "SponsorRecoverySetupDto": {

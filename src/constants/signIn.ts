@@ -91,6 +91,33 @@ export const SIGN_IN_POLL_TIMEOUT_MS = 9 * 60 * 1000;
 export const SIGN_IN_HANDSHAKE_KEY = 'cosmos.signin.handshake';
 
 /**
+ * An emailed code the server is waiting for: the claim it redeems, the inbox it went to, and how
+ * that email was first offered (typed, or a provider that landed on an account).
+ */
+export interface SignInPendingCode {
+  claimToken: string;
+  email: string;
+  via: SignInMethod;
+}
+
+/**
+ * Where that pending code waits while the person reads their inbox. Kept for the same reason as
+ * the handshake (the user's report, 2026-12-09: opening the mail closed the extension's popup,
+ * and reopening it at Welcome meant nobody ever typed the code). Unsealed: the claim token alone
+ * signs nobody in, the code from the inbox does, and that code is never stored.
+ */
+export const SIGN_IN_CODE_KEY = 'cosmos.signin.code';
+
+/**
+ * How long a pending code is kept: the community server's `LOGIN_CODE_TTL_MS` (15 minutes). The
+ * server stays authoritative: a code it already expired answers `expired` and the prompt closes.
+ */
+export const SIGN_IN_CODE_KEEP_MS = 15 * 60 * 1000;
+
+/** The longest claim token kept: anything longer is not one the server issued. */
+export const SIGN_IN_CLAIM_TOKEN_MAX = 512;
+
+/**
  * PKCE (RFC 7636) for the sign-in handshake (`lib/pkce.ts`). S256 only — `plain` protects
  * nothing across a redirect, and the community server refuses anything else anyway.
  *

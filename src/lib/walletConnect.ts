@@ -13,6 +13,7 @@
 import type { ChainNet } from '@/constants/chains';
 import { EVM_ERR } from '@/constants/evmDapp';
 import { WC_EVENTS, WC_METHODS, WC_NAMESPACE, WC_SIGN_METHODS, WC_URI_MAX_CHARS, type WcMethod } from '@/constants/walletConnect';
+import { WC_SOLANA_CHAINS, WC_SOLANA_NAMESPACE } from '@/constants/walletConnectSolana';
 import { evmDappChains, parseChainId } from '@/lib/evmDappChains';
 
 /* ------------------------------------------------------------------ errors */
@@ -125,12 +126,26 @@ export function wcSupported(env: ChainNet, account: string): WcSupported {
 }
 
 /** A namespace's chains, wherever the proposal put them: its `chains`, or its key (`eip155:1`). */
-function chainsOf(key: string, ns: WcNamespaceRequest): string[] {
+export function chainsOf(key: string, ns: WcNamespaceRequest): string[] {
   if (key.includes(':')) return [key];
   return Array.isArray(ns.chains) ? ns.chains : [];
 }
 
 export type WcProposalProblem = 'namespace' | 'chains' | 'methods' | 'events' | 'account';
+
+/**
+ * A namespace a session may carry besides EVM (Solana: `src/lib/walletConnectSolana.ts`), as a
+ * proposal is judged: the hook hands one in per namespace the wallet offers, so this module stays
+ * free of their rules.
+ */
+export interface WcExtraNamespace {
+  /** Whether a proposal's namespace key (`solana`, `solana:<reference>`) is this one's. */
+  owns(key: string): boolean;
+  /** Why a REQUIRED namespace of this kind cannot be honoured, or null. */
+  problem(key: string, ns: WcNamespaceRequest): WcProposalProblem | null;
+  /** The chains of this kind a session would hold: those the proposal names that the wallet has. */
+  offered(required: Record<string, WcNamespaceRequest> | undefined, optional: Record<string, WcNamespaceRequest> | undefined): string[];
+}
 
 /** The error a proposal is refused with for a problem. */
 export const WC_PROPOSAL_ERRORS: Record<WcProposalProblem, WcError> = {
@@ -142,26 +157,34 @@ export const WC_PROPOSAL_ERRORS: Record<WcProposalProblem, WcError> = {
 };
 
 /**
- * Whether the wallet can honour a proposal at all: every REQUIRED namespace is EVM, its chains
- * are the wallet's in `env`, its methods and events are ones the wallet answers; and at least one
- * chain, required or optional, is the wallet's. Optional ones it cannot honour are left out of
- * the session, not refused (`offeredChains`). Null when it can.
+ * Whether the wallet can honour a proposal at all: every REQUIRED namespace is EVM or one of
+ * `extra` (judged by it), its chains are the wallet's in `env`, its methods and events are ones
+ * the wallet answers; and at least one chain, required or optional, is the wallet's. Optional ones
+ * it cannot honour are left out of the session, not refused (`offeredChains`). Null when it can.
  */
 export function wcProposalProblem(
   required: Record<string, WcNamespaceRequest> | undefined,
   optional: Record<string, WcNamespaceRequest> | undefined,
   env: ChainNet,
   account: string | null,
+  extra: readonly WcExtraNamespace[] = [],
 ): WcProposalProblem | null {
   if (!account) return 'account';
   const ours = new Set(wcChains(env));
   for (const [key, ns] of Object.entries(required ?? {})) {
+    const other = extra.find((x) => x.owns(key));
+    if (other) {
+      const problem = other.problem(key, ns);
+      if (problem) return problem;
+      continue;
+    }
     if (key !== WC_NAMESPACE && !key.startsWith(`${WC_NAMESPACE}:`)) return 'namespace';
     if (chainsOf(key, ns).some((c) => !ours.has(c))) return 'chains';
     if ((ns.methods ?? []).some((m) => !(WC_METHODS as readonly string[]).includes(m))) return 'methods';
     if ((ns.events ?? []).some((e) => !(WC_EVENTS as readonly string[]).includes(e))) return 'events';
   }
-  return offeredChains(required, optional, env).length ? null : 'chains';
+  if (offeredChains(required, optional, env).length || extra.some((x) => x.offered(required, optional).length)) return null;
+  return 'chains';
 }
 
 /** The chain ids a session would hold: those the proposal names (required or optional) that are the wallet's in `env`. */
@@ -264,4 +287,65 @@ export interface WcBinding {
 /** Whether a session approved under `binding` belongs to the wallet as it is now. */
 export function wcBindingCurrent(binding: WcBinding | undefined, walletId: string | null, env: ChainNet, account: string | null): boolean {
   return !!binding && !!account && binding.walletId === walletId && binding.env === env && binding.account.toLowerCase() === account.toLowerCase();
+}
+
+/* ------------------------------------------------- following an account switch */
+
+/** A session's namespaces, as the SDK keeps them (the parts a move rewrites). */
+export type WcSessionNamespaces = Record<string, { accounts: string[]; methods: string[]; events: string[]; chains?: string[] }>;
+
+/** Why a session cannot follow an account switch. Each has an i18n key `wc.move.stuck.<problem>`. */
+export type WcMoveProblem =
+  /** It also holds a Solana account, and the wallet switched to has no Solana address in the mode. */
+  | 'solana'
+  /** No EVM namespace, none of its chains in the mode, or a namespace of a family the wallet does not move. */
+  | 'other';
+
+const chainOfAccount = (a: string) => a.split(':').slice(0, 2).join(':');
+
+/** The chains a namespace names (its `chains`, else its accounts'), kept to those in `ours`. */
+function chainsIn(ns: WcSessionNamespaces[string], ours: readonly string[]): string[] {
+  const keep = new Set(ours);
+  return [...new Set(ns.chains ?? ns.accounts.map(chainOfAccount))].filter((c) => keep.has(c));
+}
+
+/**
+ * A session moved to the wallet switched to: its EVM chains that the wallet signs on in `env`,
+ * each now for `account`, and, when it also holds the Solana account, its Solana chains of the
+ * mode for `solanaAccount` (the new wallet's own address), methods and events as they were. Never
+ * half a move: a session whose Solana account cannot follow (no Solana address, none of its chains
+ * in the mode) does not move at all, so it never names one wallet on EVM and the other on Solana.
+ */
+function moveSession(
+  namespaces: WcSessionNamespaces | undefined,
+  account: string,
+  env: ChainNet,
+  solanaAccount: string | null,
+): { ok: true; namespaces: WcSessionNamespaces } | { ok: false; problem: WcMoveProblem } {
+  const ns = namespaces?.[WC_NAMESPACE];
+  if (!namespaces || !ns || Object.keys(namespaces).some((k) => k !== WC_NAMESPACE && k !== WC_SOLANA_NAMESPACE)) return { ok: false, problem: 'other' };
+  const chains = chainsIn(ns, wcChains(env));
+  if (!chains.length) return { ok: false, problem: 'other' };
+  const moved: WcSessionNamespaces = { [WC_NAMESPACE]: { ...ns, chains, accounts: chains.map((c) => `${c}:${account}`) } };
+  const sol = namespaces[WC_SOLANA_NAMESPACE];
+  if (!sol) return { ok: true, namespaces: moved };
+  const solChains = chainsIn(sol, WC_SOLANA_CHAINS[env]);
+  if (!solanaAccount || !solChains.length) return { ok: false, problem: 'solana' };
+  moved[WC_SOLANA_NAMESPACE] = { ...sol, chains: solChains, accounts: solChains.map((c) => `${c}:${solanaAccount}`) };
+  return { ok: true, namespaces: moved };
+}
+
+/**
+ * A session's namespaces moved to `account` (and `solanaAccount`, for a session that also holds
+ * the Solana account). Null when it cannot follow; `wcMoveProblem` says why.
+ */
+export function wcMovedNamespaces(namespaces: WcSessionNamespaces | undefined, account: string, env: ChainNet, solanaAccount: string | null = null): WcSessionNamespaces | null {
+  const m = moveSession(namespaces, account, env, solanaAccount);
+  return m.ok ? m.namespaces : null;
+}
+
+/** Why a session cannot follow the switch to `account` / `solanaAccount`; null when it can. */
+export function wcMoveProblem(namespaces: WcSessionNamespaces | undefined, account: string, env: ChainNet, solanaAccount: string | null = null): WcMoveProblem | null {
+  const m = moveSession(namespaces, account, env, solanaAccount);
+  return m.ok ? null : m.problem;
 }

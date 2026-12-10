@@ -18,6 +18,7 @@
  */
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { PASSKEY_RP_ID } from '../src/constants/passkey.ts';
+import { WC_LINK_HOST } from '../src/constants/walletConnect.ts';
 
 const ANDROID_MANIFEST = 'src-tauri/gen/android/app/src/main/AndroidManifest.xml';
 const ANDROID_XML_DIR = 'src-tauri/gen/android/app/src/main/res/xml';
@@ -270,17 +271,24 @@ async function patchIos(): Promise<void> {
  * `apple-app-site-association` (`scripts/passkey-well-known.ts`) is the other half. Without
  * it every ceremony fails with "not associated with domain", on a phone, after release.
  *
+ * `applinks:cosmospay.lat` is the universal link a site on the same phone opens the wallet with
+ * for WalletConnect (`https://cosmospay.lat/wallet/wc`, `src/lib/walletConnectLinks.ts`); the
+ * deep-link plugin's build writes it too, and declaring it here keeps it after an init either way.
+ *
  * Written into the entitlements file Tauri generates beside the Info.plist, for the reason
  * the rest of this script exists: `tauri ios init` rewrites it. When there is none to patch,
  * this says so loudly rather than creating one — an entitlements file the Xcode project does
  * not reference (`CODE_SIGN_ENTITLEMENTS`) is ignored at signing, silently.
  */
 async function patchIosAssociatedDomains(): Promise<void> {
+  for (const domain of [`webcredentials:${PASSKEY_RP_ID}`, `applinks:${WC_LINK_HOST}`]) await patchIosAssociatedDomain(domain);
+}
+
+async function patchIosAssociatedDomain(domain: string): Promise<void> {
   if (!IOS_APP_DIR || !(await exists(IOS_APP_DIR))) return; // patchIos() already said so
   const files = (await readdir(IOS_APP_DIR)).filter((f) => f.endsWith('.entitlements'));
-  const domain = `webcredentials:${PASSKEY_RP_ID}`;
   if (!files.length) {
-    log(`NO ENTITLEMENTS FILE in ${IOS_APP_DIR} — passkeys will fail on iOS.`);
+    log(`NO ENTITLEMENTS FILE in ${IOS_APP_DIR} — passkeys and WalletConnect links will fail on iOS.`);
     log(`  Add the Associated Domains capability in Xcode with "${domain}".`);
     return;
   }

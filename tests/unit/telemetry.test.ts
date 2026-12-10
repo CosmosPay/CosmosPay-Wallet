@@ -1,7 +1,8 @@
 /**
  * What the reporter must never do, in the order the harm runs:
  *
- *  1. Report at all when the user turned diagnostics off.
+ *  1. Report at all when the user turned diagnostics off — or on an install that never
+ *     answered, which predates the on-by-default box and stays off.
  *  2. Carry an account-identifying field on the ANONYMOUS route — a wallet with no
  *     Cosmos Pay account reports under the SHARED public key, so those events land in
  *     a shared feed, and an address or a transaction hash there ties an install to a
@@ -15,7 +16,14 @@
 import { test, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { warmPublicKey } from '@/lib/publicKey';
-import { configureTelemetry, flushTelemetry, report, setTelemetryEnabled, telemetryEnabled } from '@/lib/telemetry';
+import {
+  configureTelemetry,
+  flushTelemetry,
+  report,
+  setTelemetryEnabled,
+  telemetryConsentDefault,
+  telemetryEnabled,
+} from '@/lib/telemetry';
 import { ATTESTATION_PROP, ATTESTATION_PROPS_BUDGET, EVENT, TRACE_PROP } from '@/constants/telemetry';
 
 interface Sent {
@@ -74,13 +82,31 @@ test('every event name matches the pattern the gateway accepts', () => {
   }
 });
 
-test('reporting is off until the user opts in', () => {
-  // Onboarding asks (`setup.metricsOptIn`, unchecked) and STORE_LISTING.md discloses
-  // metrics as "optional, off by default". A default of on would make both false.
+test('an install that never answered does not report: only an answer of on does', () => {
+  // Diagnostics default ON for a NEW wallet — through onboarding's box, which starts checked
+  // and writes the answer. An install from before that, which never answered, stays off:
+  // it was set up under a published default of off, and nobody showed it the box again.
   localStorage.removeItem('cosmos.telemetry');
   assert.equal(telemetryEnabled(), false);
   setTelemetryEnabled(true);
   assert.equal(telemetryEnabled(), true);
+});
+
+test('the onboarding box starts checked on a new device, and at the device’s own answer otherwise', () => {
+  // A new install: no wallets, no answer — the new default.
+  localStorage.removeItem('cosmos.telemetry');
+  assert.equal(telemetryConsentDefault(false), true);
+  // Wallets but no answer: an existing install whose reporting is off today. Adding a
+  // wallet there must not switch the device on behind an untouched box.
+  assert.equal(telemetryConsentDefault(true), false);
+  // A stored 'off' is never turned on by a default, with or without wallets.
+  setTelemetryEnabled(false);
+  assert.equal(telemetryConsentDefault(false), false);
+  assert.equal(telemetryConsentDefault(true), false);
+  // And a stored 'on' is kept.
+  setTelemetryEnabled(true);
+  assert.equal(telemetryConsentDefault(false), true);
+  assert.equal(telemetryConsentDefault(true), true);
 });
 
 test('an opt-out stops reporting, and drops what was already queued', async () => {

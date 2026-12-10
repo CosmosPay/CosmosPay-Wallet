@@ -41,10 +41,11 @@ const SPLASH = {
   xxxhdpi: [1280, 1920],
 } as const;
 
-// How much of each canvas the glyph fills. The adaptive foreground can afford 85% because
-// the launcher insets it by 16.7% before masking; the flat icon is shown as-is, so the same
-// number there would leave the glyph touching the edges.
-const FOREGROUND_SCALE = 0.85;
+// How much of each canvas the glyph's box fills. The C's tips sit on its box's corners, so the
+// box's diagonal is what a mask cuts. The adaptive foreground is inset 16.7% into the 72dp the
+// launcher shows, whose safe circle is 66dp: 0.62 × 72 × √2 ≈ 63dp keeps both tips inside it
+// (the old circle mark's 85% would cut them off). The flat icon is shown as-is, square or round.
+const FOREGROUND_SCALE = 0.62;
 const FLAT_SCALE = 0.6;
 const SPLASH_SCALE = 0.2;
 

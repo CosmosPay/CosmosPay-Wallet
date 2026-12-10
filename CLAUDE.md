@@ -538,8 +538,15 @@ each surface applies it.
   or it ships amber. Any value other than `dev` / `release` throws instead of guessing.
 - **Nothing dev is committed, and nothing committed is tinted.** The dev art is derived at
   build time, into `dist/` or the generated native projects; `public/`, `resources/` and
-  `src-tauri/icons/` stay brand art. Regenerate those as before (`npm run desktop:icons`,
-  `npm run android:icons`) and the dev versions follow with no second step.
+  `src-tauri/icons/` stay brand art. Regenerate them all with `npm run brand:icons` and the dev
+  versions follow with no second step.
+- **Every raster is drawn from `public/favicon.svg`, the C.** The circle with an orbit is the
+  OLD mark. `npm run brand:icons` (`scripts/brandIcons.ts`) writes the web app icons, the
+  WalletConnect icon (`logo-512.png`) and `logo-white.png` / `logo-black.png`, then runs
+  `desktop:icons` and `android:icons`, which draw the native sets from `logo-white.png`. A
+  new favicon means rerunning it. `tests/unit/brandIcons.test.ts` re-renders each file and
+  fails on a stale one. Until 2026-12-08 everything but the favicon and the extension still
+  showed the old mark.
 - **The desktop icon is config, not a file swap.** `generate_context!` and tauri-build
   embed `bundle.icon` at compile time, so `desktop:dev` / `desktop:build` go through
   `scripts/tauri-desktop.ts`, which adds a `--config` overlay. Plain `tauri dev` skips it
@@ -551,8 +558,10 @@ Without these files, a phone could only bookmark the web wallet, and the bookmar
 browser tab (the user's report, 2026-12-08). Keep all four parts:
 
 - `public/manifest.webmanifest`, with relative URLs so one file serves `/` and `/wallet/`.
-- `public/icons/app-192.png`, `app-512.png` (also the maskable one) and `apple-touch-icon.png`.
-  They are opaque PNGs resized from `resources/icon.png`. iOS ignores an SVG home-screen icon.
+  `name` and `short_name` are both "Cosmos Pay Wallet": the home screen shows `short_name`.
+- `public/icons/app-192.png`, `app-512.png`, `app-maskable-512.png` and `apple-touch-icon.png`.
+  These are opaque tiles of the C, written by `npm run brand:icons`. iOS ignores an SVG
+  home-screen icon.
 - The links in `WalletDocument.astro`.
 - `public/app-sw.js`, registered by `lib/installable.ts` on the web build only. Chrome offers
   "Install app" only to a page whose worker handles `fetch`.
@@ -782,6 +791,108 @@ answers its requests in a sheet over any screen (`src/features/walletconnect/`).
   WalletConnect sessions are their own grant: Settings lists and disconnects them apart from the
   extension's lists.
 
+**A session may also hold the Solana account, and batched EVM calls** (WalletConnect Network's
+wallet QA, 2026-12-08). Both live outside the EVM path, in their own modules, under the same rules
+(the binding, the Verify verdict, a second reading on approval, the gate, the key wiped):
+
+- **Solana** is the `solana` namespace (`src/constants/walletConnectSolana.ts`,
+  `src/lib/walletConnectSolana.ts`): mainnet in Mainnet, devnet in Testnet, the wallet's own
+  Solana address, `solana_signMessage`, `signTransaction`, `signAllTransactions`,
+  `signAndSendTransaction`, `getAccounts` and `requestAccounts`. Every transaction is decoded
+  before the key is touched (`src/lib/solanaReview.ts`, lookup tables read from the mode's node):
+  refused when it does not need this account, hands it to a program (System `Assign`/`Allocate`),
+  never expires (a durable nonce), costs more than `WC_SOLANA_FEE_CAP_LAMPORTS` when this account
+  pays, or does not parse to its last byte; acknowledged for a program the wallet cannot read, an
+  allowance, an authority, a burn, a close into another account, an unlisted token. A message that
+  parses as a transaction is never signed as a message. `src/lib/solanaDappSign.ts` signs only this
+  account's slot, refuses in test mode a blockhash Solana mainnet accepts, and broadcasts only
+  after the node answers the mode's genesis hash, with preflight always on.
+- **EIP-5792** (`wallet_getCapabilities`, `wallet_sendCalls`, `wallet_getCallsStatus`;
+  `src/lib/walletConnectCalls.ts`): the account is an EOA, so `atomic` is reported `unsupported`,
+  a batch with `atomicRequired: true` is refused with 5760, and any other is ONE sheet listing every
+  call, each read by `reviewEvmRequest` as the `eth_sendTransaction` it will be, then sent one
+  transaction per call with consecutive nonces (`sendDappBatch`). Its id (random, per site, kept a
+  day under `cosmos.wc.calls`) answers the status with every receipt. No EIP-7702 delegation: it
+  would hand the account to a contract's code, and that is the person's decision to make, not a
+  default.
+
+**A site on the same phone opens the wallet by link** (WalletConnect Gold, 2026-12-08). The rules are
+`src/lib/walletConnectLinks.ts`, the platform side `src/lib/walletConnectNative.ts`, the bounded SDK
+calls `src/lib/walletConnectNet.ts`, the 1-Click Auth `src/lib/walletConnectAuth.ts`. Six rules:
+
+- **Two addresses, one page.** The phone apps register `cosmospaywallet://` and claim
+  `https://cosmospay.lat/wallet/wc` (`WC_LINK_*`, `plugins.deep-link` in `src-tauri/tauri.conf.json`,
+  App Link verified by `assetlinks.json`, universal link by the AASA's `applinks`, both from
+  `npm run passkey:well-known`). Without the app that address is the web wallet's own page
+  (`src/pages/wc.astro`). The explorer listing names `cosmospaywallet://` (mobile link),
+  `https://cosmospay.lat/wallet` (universal link: AppKit appends `/wc?uri=`) and
+  `https://cosmospay.lat/wallet/wc` (Link Mode). A link is untrusted input: `parseWcLink` reads only
+  the wallet's own addresses, a `uri` that is itself a `wc:` URI, a hex topic and a base64url
+  envelope; anything else is nothing. Only the phone apps announce `redirect` (`wcMetadataFor`).
+- **A link is held until the wallet is unlocked, and a loader stands in for what it announced**
+  (`wcWait`) until it arrives; past `WC_LINK_WAIT_MS` the sheet says it did not, and why. Every SDK
+  call is bounded (`WC_SDK_TIMEOUT_MS`), and a failure while the device or the relay is offline says
+  "no connection" (`wcNetFailure`, read from state, never from the SDK's text). Nothing spins forever.
+- **Back to the site only after a link.** An item that came in by a link (never one from a QR: that
+  site is on another device) goes back once answered (`wcReturnAction`), a request of any kind
+  (EVM, Solana, an EIP-5792 batch: `wcLinkAwaits`, `wcItemKey`) whether answered on its sheet or
+  without one: the site's own app by its `redirect.native` when `safeReturnUrl` allows it (a custom
+  scheme; never http(s), intent, file, script or our own), else the wallet steps back on Android
+  (`app_background`), else a note (iOS, the web wallet). The phone apps may open a custom scheme
+  (`capabilities/mobile.json`); the desktop app still opens https only.
+- **1-Click Auth is one sheet, one gate, one reading.** `session_authenticate` and a proposal that
+  carries `requests.authentication` are read by `readAuthRequest`: the SIWE `domain` must be the
+  site asking (the Verify origin, else its metadata), not expired, on the wallet's networks, every
+  message readable as `personal_sign` text. It is read again on approval, each message goes through
+  `reviewEvmRequest`, and `signMessages` (the store) signs them all behind ONE pass of the gate.
+  Listening for `session_authenticate` is what makes the SDK drop such a site's fallback proposal.
+  A sign-in carried by a proposal makes a session like any proposal's, the Solana account included
+  when the site asked for it. A `session_authenticate` session never holds Solana: the SDK builds it
+  from the CACAOs alone, verifies only EIP-191/EIP-1271 signatures, and its `authenticate()` refuses
+  any namespace but `eip155` ("use .connect() for non-eip155 chains").
+- **Link Mode** answers by link only on the phone apps: they give the SDK the one `Linking.openURL`
+  it calls (https only), and an incoming `wc_ev` envelope is dispatched to the SDK as the relay would.
+- **A session follows an account switch only when the person says so** (`wcMove`): after a switch in
+  the same mode the sheet offers to move the sites bound to the previous account; "Move" updates the
+  session (`wcMovedNamespaces`: the 0x account and, for a session that also holds it, the Solana one,
+  both or neither) and emits `accountsChanged`, "Keep" leaves them bound and refusing, as before. A
+  session that cannot follow (`wcMoveProblem`: no Solana address in the mode, a family the wallet
+  does not move) is counted on the sheet with its reason and stays bound.
+
+`npm run test:e2e:walletconnect` also runs a `session_authenticate` round trip, a proposal carrying a
+sign-in (CACAOs checked by the SDK's own `validateSignedCacao`) and the web `wc` page pairing from its
+address. What only a phone can show (the OS opening the app, the way back, Link Mode) needs a device.
+
+**WalletConnect Pay is on trial** (2026-12-09), off unless the build sets `PUBLIC_WALLETCONNECT_PAY=on`
+(`WC_PAY_ENABLED` in `src/constants/features.ts`); its Pay ID is the project id, set up for Pay on the
+dashboard. A shop's payment link, scanned or pasted on "Connect a site", opens screen `wc-pay`
+(`src/features/walletconnect/WcPay.tsx`, flow `src/state/useWalletConnectPay.ts`, rules
+`src/lib/walletConnectPay.ts`): only `https://pay.walletconnect.com` links, a `wc:` URI carrying one in
+`pay`, or a bare `pay_` id; the gateway's options for the wallet's 0x accounts (the chains a site sees),
+its Solana account and its Stellar account on the mode's network; its hosted information form in a
+frame, read only from its own origin; then every action routed to the option's own chain and account
+(`payRoutes`) and read like a site's request (`reviewEvmRequest`, `readSolana`), with the same warnings
+and acknowledgement, signed behind ONE pass of the gate (`signPayActions` in the store), confirmed and
+asked again after `pollInMs` until final. A Stellar action is `stellar_signXDR`: the envelope goes
+through `assertSafeToSign` with intent `wc-pay` (`reviewStellarPay`, and again before the key) — one
+`payment`, to one third party, from this account, no more than the chosen way's amount in its asset
+(`payStellarBound`) — and is handed back signed, never submitted: the gateway submits it.
+Not done yet: a custom form when the gateway gives no hosted one, bounding each action's amount by the
+option's, the extension's CSP (`wasm-unsafe-eval`, the gateway's host) and links that open the app.
+
+**The extension finds a site's link by itself** (the user's call, 2026-12-09: no copy and paste).
+While it is open and unlocked it looks when it opens, when it takes the focus back and every
+`WC_AUTO_LOOK_POLL_MS` while in view. It checks the clipboard first. Then it asks the active tab's
+page through the content script, which answers `WC_SCAN_MESSAGE` with the page's `wc:` links and
+the square pictures in view and never with any other text (`extension-src/content.js`). Last it
+captures the tab under `activeTab`, which only the popup can do: a side panel is never opened over
+the tab, so it gets no grant. `src/lib/screenQr.ts` decodes the pictures on the device, and
+`src/lib/wcAutoLink.ts` remembers which links were acted on, so each is offered once. Finding a link
+connects nothing, because the proposal sheet still asks. A relay that refuses the extension's
+origin never errors back: the pairing's own wait (`WC_LINK_WAIT_MS`) says so, and the link is offered
+again. Keep the project's domain list on the WalletConnect dashboard EMPTY (2026-12-09): an extension's
+origin is not a domain, and Firefox's differs per install.
+
 ## Unlocking with the phone, and answering the gate
 
 `src/lib/deviceAuth.ts` seals the session's **vault key** under a random 32-byte key and
@@ -983,10 +1094,32 @@ Eight rules:
 - **The two challenges are one contract across two repositories.** `finishMessage` and
   `backupMessage` are pinned to the same literals in `tests/unit/signIn.test.ts` and in the
   community server's own test; change one side and both tests must change, or no sign-in can
-  finish. `recoverySetupMessage` is the third, for the sponsored setup.
-- **A finished sign-in lives in memory.** Its session token can create an account; the store
-  keeps it in `signInDraft` for as long as the screen that uses it and exposes a summary to
-  components, never the token or the box.
+  finish. `recoverySetupMessage` is the third, for the sponsored setup, and
+  `walletAddressesMessage` (`tests/unit/walletAddresses.test.ts`) the fourth, below.
+- **A finished sign-in lives in memory, and sealed with the first run.** Its session token can
+  create an account; the store keeps it in `signInDraft` for as long as the screen that uses it and
+  exposes a summary to components, never the token or the box. A first-run one is also in the
+  sealed first-run record (`src/lib/onboardingKeep.ts`) until the token expires, so a closed popup
+  comes back to its password step (the user's call, 2026-12-09); nowhere else.
+
+**The wallet registers its address on every chain the server counts** (the product owner's
+call, 2026-12-08: the wallet's on-chain activity is counted server-side, since a
+non-custodial wallet's payments never pass through the server). `src/lib/walletAddresses.ts`
+sends `PUT {walletApiBase}/addresses` beside the backup PUT, built the same way: the shared
+public key, no session, the signatures are the credential. The account's key and EACH
+address's key sign the same challenge — Stellar and Solana ed25519 over the raw bytes, Monad
+and Arc (the one EVM account, EIP-55) EIP-191 `personal_sign` — over the SHA-256 of the sorted
+`{chain}:{address}` list. In the background after an unlock and never through the signing
+gate (internal ownership proofs, like the backup), for a wallet the server has an account for
+and that is not re-keyed, and only when the list changed since the server last accepted it
+(`cosmos.walletAddresses` keeps the hash per server and account, so an unchanged list opens no
+key). A failure records nothing and a later unlock tries again; an older server's 404/501 is
+"not available yet" and says nothing. **It is part of diagnostics** (the product owner's call,
+2026-12-08): it runs only while `telemetryEnabled()`, read when a registration would run and
+again right before it sends, so it is on by default for a new wallet and stops when the person
+turns diagnostics off. What the server already holds stays (there is no route to remove it);
+turning diagnostics back on registers again. `STORE_LISTING.md` discloses it inside the
+diagnostics line, and Firefox's `financialAndPaymentInfo` stays optional for that reason.
 
 ### Easy recovery: a wallet crosses devices with a QR and a code
 
@@ -1062,8 +1195,10 @@ compiled on this machine: treat a change to it as untested until it has run on a
 `https://cosmospay.lat/.well-known/assetlinks.json` (package + every signing certificate's
 SHA-256, including Play App Signing's) and `/.well-known/apple-app-site-association`
 (`<TEAM>.lat.cosmospay.wallet` under `webcredentials`) — `npm run passkey:well-known` writes both
-from the same identifiers the app builds with — plus the `webcredentials:cosmospay.lat`
-entitlement, which `scripts/native-permissions.ts` re-applies after every `tauri ios init`.
+from the same identifiers the app builds with, and with them the WalletConnect link's App Link
+(`handle_all_urls`) and universal link (`applinks`, `/wallet/wc` only) — plus the
+`webcredentials:cosmospay.lat` and `applinks:cosmospay.lat` entitlements, which
+`scripts/native-permissions.ts` re-applies after every `tauri ios init`.
 
 **The design is one sentence: the app password becomes 32 random bytes the passkey holds.** The
 vault is untouched — one app password, one `VaultKey`, `convergeSeals`, the attempt ladder,
@@ -1112,12 +1247,16 @@ Seven rules, each one a way this breaks:
   so the next onboarding does not inherit a button for a vault it never sealed.
 
 **Recovering never needs signers on the account** (the user's call, 2026-11-25: "que no se
-necesiten firmas para recuperar la cuenta"). Home offers the backup's email door
-(`features/wallet/ProtectAccountCard.tsx`) to a backed-up wallet that does not have it yet — a
-passkey-only wallet has no password to fall back on, and the door is what stands in for one. It
-brings back the same phrase and every address, needs no funded account and locks no XLM; turning
-it on re-seals the backup with the password or the passkey. "Not now" is remembered per account.
-SEP-30 is never offered on Home: Settings shows it only to a wallet without a cloud backup (the
+necesiten firmas para recuperar la cuenta"). Every backed-up wallet gets the backup's email door,
+and the person is never asked for it (the user's call, 2026-12-09) — a passkey-only wallet has no
+password to fall back on, and the door is what stands in for one. It brings back the same phrase
+and every address, needs no funded account and locks no XLM. A sign-in files it as it creates or
+restores the backup, and records a door the backup already had (every restore path, the other
+backups included: an unrecorded door is one the wallet would ask for again); a wallet still
+without one (`needsEmailDoor` in `lib/backupRecovery.ts`) gets it quietly after the next password
+or passkey unlock (`protectBackupsQuietly`, re-sealed with what opened the device). Home's card
+that asked for it (`features/wallet/ProtectAccountCard.tsx`) is off (`PROTECT_CARD_ENABLED`);
+Settings keeps the manual control. SEP-30 is never offered on Home: Settings shows it only to a wallet without a cloud backup (the
 one case the door cannot cover) or one that already has it on, to manage or turn off. The Wallet
 tab's recovery row counts either door as on.
 
@@ -1691,8 +1830,26 @@ compile error. Neither map has a `default` any more; an unknown screen used to r
   email, the account to recover, the restore's passkey box, and the phrase check's gaps and
   placed words. Never a password, a recovery phrase, a secret key or a one-time code, nor an
   acknowledgement that gives something up (replacing a backup, a changed phrase): those are
-  asked again. Memory only; a terminal screen or a lock forgets it, and a new phrase clears
-  "I saved it".
+  asked again. Held in memory and kept with the first run or the session when the popup closes
+  (next rule); a terminal screen or a lock forgets it, and a new phrase clears "I saved it".
+- **Every view comes back** (the user's call, 2026-12-09: the extension's popup closed behind
+  people reading the code in their inbox, signing in on the provider's tab or looking for a pen,
+  and reopening it at Welcome was where they gave up). Before any wallet is on the device the
+  store keeps the whole first run in ONE record sealed like the kept session
+  (`src/lib/onboardingKeep.ts`: AES-GCM under a non-extractable key, IndexedDB `cosmos-first-run`,
+  a day since the last change): the path with its steps, the phrase THIS device generated and its
+  check, the profile, the profile email's code claim and proof, a finished sign-in until its token
+  expires, and the first run's kept inputs (`FIRST_RUN_INPUTS`). Boot opens it again instead of
+  Welcome, with real history entries behind it; the path stops before the first step whose draft
+  did not come back (`enterablePath`), so an import (whose pasted phrase or key is never kept)
+  comes back to the import step, empty. Still never kept: a typed password, a one-time code, a
+  pasted phrase or key, and an acknowledgement that gives something up (replacing a backup). A
+  wallet on the device, a session or Welcome again drops the record. The sign-in's pending code
+  is kept beside it (`saveSignInCode` in `src/lib/signIn.ts`: the claim and the inbox, never the
+  code, for the server's 15 minutes); without it the code step lands on the step before
+  (`landingPath`). Inside a session the kept session carries the step, the way back and the
+  session's kept inputs too (`landingPlace`, `SESSION_INPUTS` in `src/lib/sessionKeep.ts`).
+  `tests/unit/onboardingKeep.test.ts` and `tests/unit/sessionKeep.test.ts` pin all of it.
 - **The phrase check takes a drag as well as a tap** (`features/onboarding/useWordDrag.ts`):
   pointer events, so finger, mouse and pen alike — phone wallets work this way and the person
   learns it here. The tap stays (WCAG 2.5.7). The dragged word is a ghost portalled into the
@@ -1746,7 +1903,9 @@ Both live in `lib/`, not in the store hook — the hook is unreachable from
 ## The session is kept, and the auto-lock bounds it
 
 The user's call (2026-10-29): a session survives a reload, a closed popup and a browser
-restart, and comes back on the screen it was on. `src/lib/sessionKeep.ts` seals the vault key
+restart, and comes back on the screen it was on — since 2026-12-09 on its step too, with the way
+back and what its screens had chosen (`landingPlace`, `SESSION_INPUTS`, for the release that wrote
+them). `src/lib/sessionKeep.ts` seals the vault key
 under a NON-EXTRACTABLE AES-GCM key generated in the browser, bound to the wallet id, and keeps
 both in IndexedDB with `lastActive`, the auto-lock and the place; the store keeps it when a
 session opens or changes key, drops it (record and wrapping key) when one ends, and restores
@@ -1796,17 +1955,29 @@ cancelled signature, a Horizon submit refused on the device).
 
 Four rules, and none of them is style:
 
-- **It is OFF until the user opts in.** `STORE_LISTING.md` discloses it as optional and
-  off by default, so a default of on would make a published statement false. **Both
-  onboarding paths have to ask**, and that is the part that was wrong once: the seed path
-  asks on `profile-setup`, and the social path of the time — which skipped that screen,
-  because the provider supplied the name and the email — asked nowhere, so its wallets were
-  created with `metricsOptIn` absent and the user never given the choice. The sign-in path
-  skips that screen for the same reason, so it asks where it collects the password: a
-  second step on `PasswordSetup` for a new wallet, and on `SignInPassword` for a restore
-  (shared `OptionalConsents`) — never on a separate screen, which would have to carry the
-  typed password across a navigation. `finishOnboarding` and `completeSignIn` write the
-  answer; Settings → Privacy flips it afterwards.
+- **It is ON by default for a new wallet, and it can always be turned off** (the product
+  owner's call, 2026-12-08: the wallet needs its metrics). `STORE_LISTING.md` discloses
+  exactly that — on by default, can be turned off in Settings → Privacy, what is sent — and
+  the two change together. The default is a CHECKED BOX on screen, never a silent switch:
+  `OptionalConsents` starts checked on a new device (`telemetryConsentDefault` in
+  `lib/telemetry.ts`), its label says it can be turned off in Settings, and the onboarding
+  writes whatever the box says. **An install that never answered stays OFF** (no
+  `cosmos.telemetry` value reads as off): it was set up when the published default was off,
+  and switching it on without showing the box would make that statement false. A stored
+  'off' is never turned on by anything but the person, and adding a wallet starts the box at
+  the device's own answer, so an untouched box changes nothing. The same switch governs the
+  registration of the wallet's chain addresses (below, under signing in): off stops it too.
+  The onboarding writes the answer through `setDiagnostics`, so Settings shows it at once.
+  **Both onboarding paths have
+  to show the box**, and that is the part that was wrong once: the seed path asks on
+  `profile-setup`, and the social path of the time — which skipped that screen, because the
+  provider supplied the name and the email — asked nowhere, so its wallets were created with
+  `metricsOptIn` absent and the user never given the choice. The sign-in path skips that
+  screen for the same reason, so it asks where it collects the password: a second step on
+  `PasswordSetup` for a new wallet, and on `SignInPassword` for a restore (shared
+  `OptionalConsents`) — never on a separate screen, which would have to carry the typed
+  password across a navigation. `finishOnboarding` and `completeSignIn` write the answer;
+  Settings → Privacy flips it afterwards.
 - **The transport is decided by whether the wallet has an account.** With a Cosmos Pay
   key it posts to the gateway with it and the events land in that account's own
   dashboard; without one it posts with the SHARED public key, which the gateway's

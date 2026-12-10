@@ -63,6 +63,13 @@ impl<R: Runtime> Cosmos<R> {
         Err(Error::unsupported())
     }
 
+    /// The way back to a site after a WalletConnect link (`src/lib/walletConnectNative.ts`)
+    /// is a phone's: a desktop app registers no link, so nothing opened it from a site.
+    /// Refuses rather than minimising a window the person is looking at.
+    pub async fn app_background(&self) -> Result<()> {
+        Err(Error::unsupported())
+    }
+
     /// Nothing to exclude from: a desktop OS backs up whatever the user tells it to, and
     /// there is no per-directory flag any of the three offer that this could set. Refuses
     /// rather than pretending — `lib/storage.ts` only asks on iOS, and a silent success

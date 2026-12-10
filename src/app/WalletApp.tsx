@@ -97,6 +97,7 @@ const SCREEN_COMPONENTS: Record<Exclude<Screen, 'boot'>, ScreenComponent> = {
   ramp: lazy(() => import('@/features/fiat/Ramp').then((m) => ({ default: m.Ramp }))),
   charge: lazy(() => import('@/features/fiat/Charge').then((m) => ({ default: m.Charge }))),
   'wc-pair': lazy(() => import('@/features/walletconnect/WcPair').then((m) => ({ default: m.WcPair }))),
+  'wc-pay': lazy(() => import('@/features/walletconnect/WcPay').then((m) => ({ default: m.WcPay }))),
   cosmospay: lazy(() => import('@/features/cosmospay/CosmosPay').then((m) => ({ default: m.CosmosPay }))),
 
   // lazy — settings

@@ -55,6 +55,8 @@ export function ScanQR({ store }: { store: WalletStore }) {
    * starts a new draft: nothing of an earlier one rides along (lib/sendDraft.ts).
    */
   const applyScan = (text: string): boolean => {
+    // A shop's WalletConnect Pay link (checked before a pairing: a `wc:` URI may carry one).
+    if (store.wcPayOpen(text)) return true;
     // A site's WalletConnect QR: pair with it, and its proposal opens over the pairing screen.
     if (store.wcEnabled && parseWcUri(text)) {
       void store.wcPair(text);

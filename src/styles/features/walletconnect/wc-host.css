@@ -92,3 +92,11 @@
   gap: 10px;
 }
 
+
+/* The loader a link from a site on the same phone opens until the site's request arrives. */
+.wc-wait {
+  align-items: center;
+  padding: 8px 0 4px;
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -28,6 +28,7 @@ import { HomeNetworkButton } from '@/features/wallet/HomeNetworkButton';
 import { HomeNotifications } from '@/features/wallet/HomeNotifications';
 import { AssetToolbar } from '@/features/wallet/AssetToolbar';
 import { ProtectAccountCard } from '@/features/wallet/ProtectAccountCard';
+import { PROTECT_CARD_ENABLED } from '@/constants/features';
 import { useRecoveryReachable } from '@/hooks/useRecoveryReachable';
 import { useKeptState } from '@/hooks/useKeptState';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
@@ -208,8 +209,9 @@ export function Home({ store }: { store: WalletStore }) {
           </HomeAction>
         </nav>
 
-        {/* Email recovery of the backup: nothing on the ledger, so any account can have it. */}
-        {recoveryUp && <ProtectAccountCard store={store} />}
+        {/* Email recovery of the backup: nothing on the ledger, so any account can have it.
+            Off while the store turns it on by itself (`PROTECT_CARD_ENABLED`). */}
+        {PROTECT_CARD_ENABLED && recoveryUp && <ProtectAccountCard store={store} />}
         {!store.cosmosPay && !!store.meta?.email && <EnableReceivingCard store={store} />}
       </div>
 

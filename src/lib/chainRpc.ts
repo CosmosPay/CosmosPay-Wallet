@@ -252,6 +252,44 @@ export async function evmSendAt(url: string, raw: string): Promise<string> {
   return rpc<string>(url, 'eth_sendRawTransaction', [raw]);
 }
 
+/** The fields of a transaction receipt EIP-5792's `wallet_getCallsStatus` reports (hex quantities, as the node writes them). */
+export interface EvmReceipt {
+  status: string;
+  blockHash: string;
+  blockNumber: string;
+  gasUsed: string;
+  transactionHash: string;
+  logs: { address: string; data: string; topics: string[] }[];
+}
+
+const HEX = /^0x[0-9a-fA-F]*$/;
+
+/**
+ * A transaction's receipt from the node at `url`, null while it is not mined. A receipt missing
+ * a field the wallet reports is an error, never one reported half.
+ */
+export async function evmReceiptAt(url: string, hash: string): Promise<EvmReceipt | null> {
+  const r = await rpc<Record<string, unknown> | null>(url, 'eth_getTransactionReceipt', [hash]);
+  if (r === null) return null;
+  const hex = (v: unknown): string => {
+    if (typeof v !== 'string' || !HEX.test(v)) throw new ChainRpcError('eth_getTransactionReceipt: a field could not be read');
+    return v;
+  };
+  if (!Array.isArray(r.logs)) throw new ChainRpcError('eth_getTransactionReceipt: no logs');
+  return {
+    status: hex(r.status),
+    blockHash: hex(r.blockHash),
+    blockNumber: hex(r.blockNumber),
+    gasUsed: hex(r.gasUsed),
+    transactionHash: hex(r.transactionHash),
+    logs: (r.logs as Record<string, unknown>[]).map((l) => ({
+      address: hex(l?.address),
+      data: hex(l?.data),
+      topics: Array.isArray(l?.topics) ? l.topics.map(hex) : [],
+    })),
+  };
+}
+
 export async function svmLamportsAt(url: string, owner: string): Promise<bigint> {
   const r = await rpc<{ value: number }>(url, 'getBalance', [owner, { commitment: 'confirmed' }]);
   return BigInt(r.value);
