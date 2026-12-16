@@ -46,8 +46,8 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.2",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
     "@reown/walletkit": "1.7.0",
     "@scure/base": "^2.4.0",
     "@scure/bip32": "^2.4.0",
