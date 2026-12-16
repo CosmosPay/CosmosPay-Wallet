@@ -46,8 +46,8 @@
   },
   "dependencies": {
     "@astrojs/react": "^7.1.2",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
     "@reown/walletkit": "1.7.0",
     "@scure/base": "^2.4.0",
     "@scure/bip32": "^2.4.0",
@@ -88,6 +88,7 @@
     "fast-uri": "^3.1.7",
     "yaml": "^2.9.0",
     "uuid": "^14.0.1",
-    "@astrojs/compiler-rs": "0.5.2"
+    "@astrojs/compiler-rs": "0.5.2",
+    "css-what": "^8.1.0"
   }
 }
