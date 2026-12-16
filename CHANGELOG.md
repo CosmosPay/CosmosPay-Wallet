@@ -2,6 +2,14 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.29.1] - 2026-12-16
+
+### Bug Fixes
+- Pin css-what to 8.1.0 and sync the server spec (6429b0a)
+
+### Miscellaneous
+- Bump the minor-and-patch group with 2 updates (857bf47)
+
 ## [1.29.0] - 2026-12-10
 
 ### Features
