@@ -1256,11 +1256,18 @@ backups included: an unrecorded door is one the wallet would ask for again); a w
 without one (`needsEmailDoor` in `lib/backupRecovery.ts`) gets it quietly after the next password
 or passkey unlock (`protectBackupsQuietly`, re-sealed with what opened the device). Home's card
 that asked for it (`features/wallet/ProtectAccountCard.tsx`) is off (`PROTECT_CARD_ENABLED`);
-Settings keeps the manual control. SEP-30 is never offered on Home: Settings shows it only to a wallet without a cloud backup (the
-one case the door cannot cover) or one that already has it on, to manage or turn off. The Wallet
-tab's recovery row counts either door as on.
+Settings keeps the manual control. **SEP-30 is never offered to turn on** (`SEP30_OFFER_ENABLED`, the
+user's call, 2026-12-16: it asked for signers on the account and a reserve someone pays): Settings
+shows it only on an account that already has it on, to manage or turn off. A wallet without a cloud
+backup (made from its phrase) is offered the email door there instead: an emailed code proves the
+inbox, since the server keeps a first backup only from a sign-in, and the password or the passkey
+seals the box with the door (`submitLinkCode` with `backup: true`). The Wallet tab's recovery row
+counts either door as on.
 
 ## Recovery is SEP-30, it is opt-in, and it replaces nothing
+
+Not offered to turn on since 2026-12-16 (`SEP30_OFFER_ENABLED` in `src/constants/features.ts`): the
+code below stays for accounts that already have it, and for the day the flag comes back on.
 
 There are now two ways to hold a wallet here and they coexist deliberately: a **local
 wallet**, whose seed exists on one device and in the encrypted cloud backup, and a wallet

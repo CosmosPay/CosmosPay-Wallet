@@ -20,6 +20,7 @@ import { buildKind } from '@/lib/platform';
 import { cx } from '@/lib/cx';
 import type { TFn } from '@/lib/i18n';
 import { NETWORKS, NETWORK_GROUPS, type NetworkId } from '@/constants/networks';
+import { SEP30_OFFER_ENABLED } from '@/constants/features';
 import '@/styles/features/wallet/wallets.css';
 
 /** The names of the networks one address serves: "Solana y Fogo", "Ethereum, Base y 14 más". */
@@ -68,8 +69,8 @@ export function Wallets({ store }: { store: WalletStore }) {
 
   const rec = store.recovery;
   // Either door counts: the backup's email door (`lib/backupRecovery.ts`, nothing on the
-  // ledger, so it needs no funded account) or SEP-30, the one a wallet without a cloud
-  // backup has. Only SEP-30 waits for funds.
+  // ledger, so it needs no funded account) or SEP-30 on an account that already has it.
+  // Only SEP-30 waits for funds, and it is offered only while `SEP30_OFFER_ENABLED`.
   const emailDoor = store.meta?.backupRecoveryEmail ?? '';
   const backedUp = !!store.meta?.cloudBackup;
   const recoveryOn = !!emailDoor || !!rec?.enabled;
@@ -79,7 +80,7 @@ export function Wallets({ store }: { store: WalletStore }) {
       ? t('wallets.recoveryChecking')
       : rec.enabled
         ? t('wallets.recoveryOn', { email: store.meta?.recoveryEmail || store.meta?.email || '' })
-        : !backedUp && !rec.exists
+        : SEP30_OFFER_ENABLED && !backedUp && !rec.exists
           ? t('wallets.recoveryNotFunded')
           : recoveryUp === false
             ? t('wallets.recoveryUnavailable')

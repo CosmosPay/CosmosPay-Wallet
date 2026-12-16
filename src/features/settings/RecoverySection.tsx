@@ -8,6 +8,7 @@ import { recoveryConfigured } from '@/lib/recovery';
 import { useRecoveryReachable } from '@/hooks/useRecoveryReachable';
 import { shortAddr } from '@/lib/format';
 import { cx } from '@/lib/cx';
+import { SEP30_OFFER_ENABLED } from '@/constants/features';
 import '@/styles/features/settings/recovery.css';
 
 /**
@@ -47,11 +48,11 @@ export function RecoverySection({ store }: { store: WalletStore }) {
 
   if (!configured) return null;
 
-  // A backed-up wallet recovers through its backup's email door (`BackupRecoverySection`):
-  // the whole wallet back, the same phrase, nothing on the ledger. SEP-30 is offered only
-  // where that door cannot be, a wallet without a cloud backup, and stays here to be
-  // managed or turned off on an account that already has it.
-  if (store.meta?.cloudBackup && !store.recovery?.enabled) return null;
+  // Every wallet recovers through its backup's email door (`BackupRecoverySection`): the
+  // whole wallet back, the same phrase, nothing on the ledger. SEP-30 is no longer offered
+  // (`SEP30_OFFER_ENABLED`) and stays here only to be managed or turned off on an account
+  // that already has it.
+  if (!store.recovery?.enabled && (!SEP30_OFFER_ENABLED || store.meta?.cloudBackup)) return null;
 
   // Configured but not answering: the controls below would each end in "server not found".
   // Say what is wrong instead; `null` is still asking, and shows the description alone.
