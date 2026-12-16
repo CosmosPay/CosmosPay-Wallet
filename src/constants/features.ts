@@ -26,3 +26,13 @@ export const WC_PAY_ENABLED = ENV.PUBLIC_WALLETCONNECT_PAY === 'on';
  * without one at the next unlock (`protectBackupsQuietly`). Settings keeps the manual control.
  */
 export const PROTECT_CARD_ENABLED = false;
+
+/**
+ * Turning SEP-30 account recovery ON (`features/settings/RecoverySection.tsx`): two signers on
+ * the account, their reserve paid by the account or by Cosmos Pay. Off since 2026-12-16, the
+ * user's call: recovering a wallet is the backup's email door, which puts nothing on the
+ * ledger and charges nothing. A wallet without a cloud backup is offered that door in
+ * Settings instead (`BackupRecoverySection`). An account that already has SEP-30 on still
+ * sees it there, to turn it off.
+ */
+export const SEP30_OFFER_ENABLED = false;

@@ -2891,9 +2891,16 @@ export function useWalletStore() {
    * gate, far below; naming it in a dependency list up here would read it before it exists.
    */
   const checkPasswordRef = useRef<((pwd: string) => Promise<PasswordCheck>) | null>(null);
+  /** `flashPasskey`, reached from above its declaration for the same reason. */
+  const flashPasskeyRef = useRef<((e: unknown) => void) | null>(null);
 
+  /**
+   * `opts.backup` is Settings' email recovery for a wallet without a cloud backup: there the
+   * point IS the backup, so a passkey device, which has no password anyone types, backs up
+   * behind its passkey and the password it holds instead of connecting for keys only.
+   */
   const submitLinkCode = useCallback(
-    async (code: string, password = '') => {
+    async (code: string, password = '', opts: { backup?: boolean } = {}) => {
       if (!session || !meta || !metaEntry || !cosmosLink) return;
       // The canonical account, not this network's view of it: the backup and the sign-in are
       // filed under it whatever network the device is on.
@@ -2918,23 +2925,45 @@ export function useWalletStore() {
         // gated like every signature.
         let box: string | undefined;
         let linkFiled = false;
-        if (password) {
-          const check = await checkPasswordRef.current!(password);
-          if (!check.ok) {
-            flash(check.message, 'err');
-            return;
+        const viaPasskey = !password && !!opts.backup && passkey.passkeyUnlock;
+        if (password || viaPasskey) {
+          let doors: BackupDoors;
+          let secrets: PasskeySecrets | null = null;
+          if (viaPasskey) {
+            try {
+              const opened = await openDeviceWithPasskey();
+              secrets = opened.secrets;
+              doors = { password: opened.password, passkey: { id: secrets.credentialId, secret: secrets.backup } };
+            } catch (e) {
+              flashPasskeyRef.current?.(e);
+              return;
+            }
+          } else {
+            const check = await checkPasswordRef.current!(password);
+            if (!check.ok) {
+              flash(check.message, 'err');
+              return;
+            }
+            doors = { password };
           }
-          guardSession(epoch);
-          const vaulted = await openVault(meta.id, session.vaultKey);
-          const recovery = await fileRecovery(vaulted.secret, canonical.publicKey, res.identity.email);
-          box = await sealBackup(
-            { secret: vaulted.secret, mnemonic: vaulted.mnemonic },
-            recovery ? { password, recovery } : password,
-            canonical.publicKey,
-            canonical.rekey?.passphrase,
-          );
-          linkFiled = !!recovery;
-          recovery?.fill(0);
+          try {
+            guardSession(epoch);
+            const vaulted = await openVault(meta.id, session.vaultKey);
+            const recovery = await fileRecovery(vaulted.secret, canonical.publicKey, res.identity.email);
+            try {
+              box = await sealBackup(
+                { secret: vaulted.secret, mnemonic: vaulted.mnemonic },
+                recovery ? { ...doors, recovery } : doors,
+                canonical.publicKey,
+                canonical.rekey?.passphrase,
+              );
+            } finally {
+              recovery?.fill(0);
+            }
+            linkFiled = !!recovery;
+          } finally {
+            if (secrets) wipePasskeySecrets(secrets);
+          }
         } else {
           const ok = await requestSignature({
             title: t('cosmospay.enableTitle'),
@@ -2972,14 +3001,15 @@ export function useWalletStore() {
         if (entry) setMetaState(entry);
         setCosmosPay(account);
         setCosmosLink(null);
-        flash(t(box ? 'cosmospay.linkedBackedUp' : 'cosmospay.linked'), 'ok');
+        if (opts.backup && linkFiled) flash(t('backupRecovery.enabled', { email: res.identity.email }), 'ok');
+        else flash(t(box ? 'cosmospay.linkedBackedUp' : 'cosmospay.linked'), 'ok');
       } catch (e) {
         flash((e as Error).message || t('cosmospay.error'), 'err');
       } finally {
         setBusy(false);
       }
     },
-    [session, meta, metaEntry, cosmosLink, network, requestSignature, guardSession, fileRecovery, t, flash],
+    [session, meta, metaEntry, cosmosLink, network, passkey, requestSignature, guardSession, fileRecovery, t, flash],
   );
 
   /**
@@ -7013,6 +7043,7 @@ export function useWalletStore() {
     },
     [passkey, flash, errLine, t],
   );
+  flashPasskeyRef.current = flashPasskey;
 
   /**
    * Lock screen: open a passkey device.
