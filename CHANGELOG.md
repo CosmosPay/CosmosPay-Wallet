@@ -2,6 +2,14 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.29.2] - 2026-12-16
+
+### Bug Fixes
+- Offer the email door, never SEP-30's sponsored signers (cbfd297)
+
+### Miscellaneous
+- Sync the community server spec (v1.23.0 app logo fields) (29940ab)
+
 ## [1.29.1] - 2026-12-16
 
 ### Bug Fixes
