@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type TransitionEvent } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type TransitionEvent } from 'react';
 import { cx } from '@/lib/cx';
 import { transitions } from '@/lib/motion';
 import '@/styles/ui/sheet.css';
@@ -94,18 +94,14 @@ export function Sheet({
     setPhase('closed');
   };
 
-  // The dialog spans the viewport and the panel sits at its bottom: a click that lands on
-  // the dialog itself landed on the scrim.
-  const onScrim = (e: MouseEvent<HTMLDialogElement>) => {
-    if (e.target === e.currentTarget) onClose();
-  };
-
+  // A sheet closes only with its X (`.sheet-close`, which every sheet has) or Escape, which
+  // includes Android's back gesture; a click on the dark scrim around the panel never closes
+  // it (the user's call, 2026-12-17).
   return (
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
       className={cx('sheet', placement === 'center' && 'is-center', phase === 'open' && 'is-open')}
-      onClick={onScrim}
       onCancel={(e) => {
         // Escape: slide out like every other way of closing.
         e.preventDefault();
