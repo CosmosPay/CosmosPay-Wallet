@@ -1,6 +1,6 @@
 /* =====================================================================
    src/ui/Sheet.tsx — bottom sheet on the native <dialog>.
-   The dialog spans the viewport (a click on it is a click on the scrim) and the panel
+   The dialog spans the viewport (the scrim; a click there closes nothing) and the panel
    sits at its bottom, capped to the app column — or, `.is-center`, in the middle of a PC
    window. Flat: one solid fill a step above the
    canvas and a hairline, no shadow.
