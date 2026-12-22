@@ -28,9 +28,9 @@ name: Release (extension + apps)
 # prerelease of unsigned, unreviewed integration builds beside the stable ones (83 of them
 # against 32 releases by v1.20.0). Nothing reads them: the web wallet deploys stable
 # `vX.Y.Z` tags only (deploy/update-wallet-web.sh), the developer platform links a stable
-# release's files, and there is no in-app updater. ci.yml already builds every dev push's
-# binaries as workflow artifacts, and this run keeps the dev extension zips as one too, so
-# a tester still has them without a public download that looks like a release.
+# release's files, and there is no in-app updater. This run keeps the dev extension
+# zips as a workflow artifact, so a tester still has them without a public download that looks
+# like a release; a dev desktop or phone binary comes from running native.yml by hand.
 #
 # Step 6 runs AFTER the release is published rather than gating it, so the release exists
 # with its extensions for the few minutes the native builds take. That order is deliberate:
@@ -349,8 +349,8 @@ jobs:
   # `dev` it does not — the bump lives only in the release job's workspace — which is why
   # `version` is passed explicitly and re-stamped inside the native workflow.
   #
-  # main only: a dev run has no tag to build or attach to, and ci.yml already builds every dev
-  # push's binaries as artifacts.
+  # main only, and the only automatic build of these binaries: a dev run has no tag to build or
+  # attach to, and building them on every push got the runners rate-limited by Maven Central.
   native:
     name: Native binaries
     needs: release
