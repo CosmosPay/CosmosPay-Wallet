@@ -65,6 +65,7 @@ export const ZCASH_UPGRADES: readonly ZcashUpgrade[] = [
   { name: 'NU6.3', height: 3_428_143, branchId: 0x37a5165b, expiryDelta: 40 },
   // Blocks every 25 s instead of 75 s: ZIP-218 triples the default delta to keep ~50 minutes.
   { name: 'NU7', height: 3_543_405, branchId: 0x77190ad9, expiryDelta: 120 },
+  { name: 'NU8', height: 3_685_000, branchId: 0x42e13092, expiryDelta: 120 },
 ];
 
 /**
