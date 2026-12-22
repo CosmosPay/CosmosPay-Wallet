@@ -671,3 +671,10 @@ test('signZcashTransfer: every input signed over the same unsigned skeleton', ()
     { value: 6_000n, script: own },
   ]);
 });
+
+// Mainnet answered consensus.nextblock=42e13092 on 2026-12-22 (NU8, height 3,685,000).
+test('NU8: a send on the current network still signs and relays', async () => {
+  const { sent } = services({ info: chainInfo({ blocks: 3_704_384, nextblock: '42e13092' }) });
+  await sendZcash(transfer());
+  assert.equal(relayed(sent[0], [300_000n]).branchId, 0x42e13092);
+});
