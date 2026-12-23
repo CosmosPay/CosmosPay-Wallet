@@ -36,6 +36,7 @@ import { ApiShapeError, arrayOf, bool, nullable, object, parseShape, str, type C
 import { balanceOfCalldata } from '@/lib/evmTx';
 import { AssociatedReadRefused, readAssociatedBalances, type SlotAccount } from '@/lib/solanaTokenBalances';
 import { STARKNET_BALANCE_OF_SELECTOR, STRK_TOKEN } from '@/constants/starknetSend';
+import { ZCASH_ZECBLOCK_API } from '@/constants/zcashSend';
 
 /** Why a balance could not be read. Each one means "unknown" to the caller — none is a zero. */
 export type NetworkBalanceFailure =
@@ -329,6 +330,37 @@ async function readBlockchair(io: Io, coin: string, def: NetworkDef, address: st
 }
 
 /**
+ * ZecBlock: `data.totalValueZat` of the address's unspent coins, a decimal string of zatoshis that
+ * covers the whole set whatever the page. Mined coins only: unlike Blockchair's figure, a payment
+ * counts from its first block, and so does a spend.
+ */
+async function readZecblock(io: Io, def: NetworkDef, address: string): Promise<Record<string, bigint>> {
+  const { data } = parseShape(
+    'zecblock',
+    object({ data: object({ address: str, totalValueZat: uint }) }),
+    await io.get(`${ZCASH_ZECBLOCK_API}/addresses/${enc(address)}/utxos?limit=1`),
+  );
+  if (data.address !== address) io.fail('shape', 'another address');
+  return balances(BigInt(data.totalValueZat), def, () => 0n);
+}
+
+/**
+ * Zcash: Blockchair, or ZecBlock when Blockchair will not answer. Both share the read's one
+ * deadline. When neither does, the failure is Blockchair's.
+ */
+async function readZcash(io: Io, coin: string, def: NetworkDef, address: string): Promise<Record<string, bigint>> {
+  try {
+    return await readBlockchair(io, coin, def, address);
+  } catch (first) {
+    try {
+      return await readZecblock(io, def, address);
+    } catch {
+      throw first;
+    }
+  }
+}
+
+/**
  * Bitcore (Bitcoin Cash): `/address/{a}/balance` — `balance` is confirmed plus unconfirmed, in
  * satoshis. Bitcore wants the cashaddr without its `bitcoincash:` prefix.
  */
@@ -520,7 +552,7 @@ function readSource(io: Io, source: BalanceSource, def: NetworkDef, address: str
     case 'blockcypher':
       return readBlockcypher(io, source.coin, def, address);
     case 'blockchair':
-      return readBlockchair(io, source.coin, def, address);
+      return readZcash(io, source.coin, def, address);
     case 'bitcore':
       return readBitcore(io, source.api, def, address);
     case 'xrpl':

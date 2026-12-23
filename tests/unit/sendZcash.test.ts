@@ -30,7 +30,7 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from 'bip39';
 import { DEBUG_WALLET_PHRASE } from '@/constants/debug';
 import { DERIVATION_PATHS, NETWORKS } from '@/constants/networks';
-import { ZCASH_BLOCKCHAIR_API, ZCASH_GENESIS_HASH, ZCASH_INSIGHT_API, ZCASH_NODE_RPC, ZCASH_UPGRADES } from '@/constants/zcashSend';
+import { ZCASH_BLOCKCHAIR_API, ZCASH_GENESIS_HASH, ZCASH_INSIGHT_API, ZCASH_NODE_RPC, ZCASH_UPGRADES, ZCASH_ZECBLOCK_API } from '@/constants/zcashSend';
 import { p2pkhAddress, ZEC_P2PKH_VERSION } from '@/lib/addresses/utxo';
 import type { FamilyTransfer } from '@/lib/send/types';
 import {
@@ -495,8 +495,37 @@ const dashboard = (utxo: unknown[]) => ({
 type Reply = { status?: number; body: unknown };
 const reply = ({ status = 200, body }: Reply) => new Response(JSON.stringify(body), { status });
 
-/** The node, Blockchair and Insight; records what is asked and every raw transaction relayed. */
-function services(o: { info?: unknown; genesis?: string; blockchair?: Reply; insight?: Reply; send?: Reply } = {}) {
+/**
+ * One page of ZecBlock's `/addresses/{a}/utxos`, the shape it answered on 2026-12-23 for the burn
+ * address t1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs, for our address.
+ */
+const zecblockPage = (utxos: unknown[], nextCursor: string | null = null, address = OWNER) => ({
+  data: {
+    address,
+    basis: 'confirmed',
+    snapshotHeight: 3_706_016,
+    snapshotHash: '0000000000a3c05def02ef021f8a8b535d33bf1db7524a31ba9752426b140548',
+    totalCount: utxos.length,
+    totalValueZat: '22062322',
+    utxos,
+    pagination: { limit: 1000, hasNext: nextCursor !== null, nextCursor },
+  },
+  meta: { network: 'mainnet' },
+});
+const zecblockCoin = (over: Record<string, unknown> = {}) => ({
+  txid: '0142e2dded21fa0c823d8d4b17cf635845136879fe78a08f5afb51469450bbee',
+  vout: 0,
+  valueZat: '3000',
+  height: 3_538_163,
+  confirmations: 167_854,
+  coinbase: false,
+  scriptPubKey: '76a914000000000000000000000000000000000000000088ac',
+  scriptPubKeySource: 'stored',
+  ...over,
+});
+
+/** The node, Blockchair, Insight and ZecBlock (its answer by cursor); records what is asked and every raw transaction relayed. */
+function services(o: { info?: unknown; genesis?: string; blockchair?: Reply; insight?: Reply; zecblock?: (cursor: string | null) => Reply; send?: Reply } = {}) {
   const calls: string[] = [];
   const sent: string[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -519,6 +548,12 @@ function services(o: { info?: unknown; genesis?: string; blockchair?: Reply; ins
     if (url === `${ZCASH_INSIGHT_API}/addr/${OWNER}/utxo`) {
       calls.push('insight');
       return reply(o.insight ?? { status: 503, body: null });
+    }
+    if (url.startsWith(`${ZCASH_ZECBLOCK_API}/addresses/${OWNER}/utxos?`)) {
+      calls.push('zecblock');
+      const query = new URL(url).searchParams;
+      assert.equal(query.get('limit'), '1000');
+      return reply(o.zecblock?.(query.get('cursor')) ?? { status: 503, body: null });
     }
     throw new Error(`unexpected ${url}`);
   }) as typeof fetch;
@@ -589,6 +624,45 @@ test('Blockchair refusing (its 430) hands over to Insight, which holds back imma
   assert.equal(tx.inputs[0].index, 2);
 });
 
+test('Blockchair and Insight both refusing hand over to ZecBlock: every page, mature coins only', async () => {
+  const down = { blockchair: { status: 430, body: null }, insight: { status: 503, body: null } };
+  const { calls, sent } = services({
+    ...down,
+    zecblock: (cursor) =>
+      cursor === null
+        ? { body: zecblockPage([zecblockCoin(), zecblockCoin({ txid: 'cc'.repeat(32), valueZat: '900000', confirmations: 99, coinbase: true })], 'next_1') }
+        : { body: zecblockPage([zecblockCoin({ txid: 'dd'.repeat(32), vout: 2, valueZat: '200000', confirmations: 1 })]) },
+  });
+  await sendZcash(transfer());
+  assert.deepEqual(calls, ['getblockchaininfo', 'getblockhash', 'blockchair', 'insight', 'zecblock', 'zecblock', 'sendrawtransaction']);
+  const tx = relayed(sent[0], [200_000n]);
+  assert.equal(hex(tx.inputs[0].txid), 'dd'.repeat(32));
+  assert.equal(tx.inputs[0].index, 2);
+
+  // A coinbase coin at 100 confirmations is spendable.
+  const mature = services({ ...down, zecblock: () => ({ body: zecblockPage([zecblockCoin({ valueZat: '900000', confirmations: 100, coinbase: true })]) }) });
+  await sendZcash(transfer());
+  relayed(mature.sent[0], [900_000n]);
+});
+
+test('a ZecBlock answer that is not the whole list is an error, never fewer coins', async () => {
+  const good = zecblockCoin({ valueZat: '900000' });
+  const cases: [(cursor: string | null) => Reply, RegExp][] = [
+    [() => ({ status: 503, body: { status: 503, title: 'UTXO_INCONSISTENT' } }), /ZecBlock: unexpected answer \(HTTP 503\)$/],
+    [() => ({ status: 429, body: null }), /ZecBlock: rate limited$/],
+    [(cursor) => (cursor === null ? { body: zecblockPage([good], 'next_1') } : { status: 503, body: null }), /ZecBlock: unexpected answer/],
+    [() => ({ body: zecblockPage([good], 'same') }), /ZecBlock: unexpected page$/],
+    [() => ({ body: zecblockPage([good], null, TO) }), /ZecBlock: the coins of another address$/],
+    [() => ({ body: zecblockPage([good, zecblockCoin({ valueZat: 3000 })]) }), /ZecBlock: unexpected coin$/],
+    [() => ({ body: zecblockPage([good, zecblockCoin({ valueZat: '0.5' })]) }), /ZecBlock: unexpected coin$/],
+  ];
+  for (const [zecblock, message] of cases) {
+    const { sent } = services({ blockchair: { status: 430, body: null }, zecblock });
+    assert.match(String(await refusal(sendZcash(transfer()))), message);
+    assert.deepEqual(sent, []);
+  }
+});
+
 test('refused before any request: not Mainnet, not a recipient, not ZEC, a memo, dust', async () => {
   const cases: [Partial<FamilyTransfer>, string][] = [
     [{ env: 'testnet' }, 'chain'],
@@ -643,8 +717,8 @@ test('a key that is not the owner, or answers no service can read, are errors an
   const other = new Uint8Array(32).fill(7);
   assert.match(String(await refusal(sendZcash(transfer({ secret: other })))), /does not control/);
   assert.deepEqual(s.calls, []);
-  s = services({ blockchair: { status: 430, body: null }, insight: { status: 429, body: null } });
-  assert.match(String(await refusal(sendZcash(transfer()))), /^Zcash coins: Blockchair: rate limited; Insight: rate limited$/);
+  s = services({ blockchair: { status: 430, body: null }, insight: { status: 429, body: null }, zecblock: () => ({ status: 429, body: null }) });
+  assert.match(String(await refusal(sendZcash(transfer()))), /^Zcash coins: Blockchair: rate limited; Insight: rate limited; ZecBlock: rate limited$/);
   assert.deepEqual(s.sent, []);
   s = services({ info: { chain: 'main', blocks: TIP } });
   assert.match(String(await refusal(sendZcash(transfer()))), /getblockchaininfo: unexpected answer/);
