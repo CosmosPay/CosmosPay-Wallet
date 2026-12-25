@@ -349,6 +349,8 @@ async function readZecblock(io: Io, def: NetworkDef, address: string): Promise<R
  * deadline. When neither does, the failure is Blockchair's.
  */
 async function readZcash(io: Io, coin: string, def: NetworkDef, address: string): Promise<Record<string, bigint>> {
+  // Only Zcash has a second source: no other network's address may go to ZecBlock.
+  if (def.id !== 'zec') return readBlockchair(io, coin, def, address);
   try {
     return await readBlockchair(io, coin, def, address);
   } catch (first) {
