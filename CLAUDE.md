@@ -134,7 +134,8 @@ screens, the brand manual and snap.cosmospay.lat. Four rules:
   `border-bottom`, and give a card that is a button its own radius with `!important`.
   Lines are quiet (the user's call, 2026-12-08): `--line` sits a hair above the surfaces, and a
   close is the bare X (`.sheet-close`: no outline, no fill, muted until hovered), the same in every
-  sheet and the drawer — never a framed X.
+  sheet and the drawer — never a framed X. A sheet closes only with that X or Escape, never with a
+  click on the scrim (the user's call, 2026-12-17).
 - **The voice is tú** (the user's call): the Spanish copy never uses voseo ("Prueba", "Ingresa",
   "Puedes", never "Probá", "Ingresá", "Podés").
 - **Ink is primary, blue is tertiary.** Primary buttons are solid ink (black in light, white in
