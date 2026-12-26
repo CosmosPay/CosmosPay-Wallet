@@ -31,7 +31,7 @@ import { NETWORKS, type BalanceSource } from '../src/constants/networks.ts';
 import { TESTNETS } from '../src/constants/testnets.ts';
 import { CARDANO_ENDPOINTS } from '../src/constants/cardanoSend.ts';
 import { HYPERCORE_API } from '../src/constants/hypercoreSend.ts';
-import { ZCASH_INSIGHT_API, ZCASH_NODE_RPC } from '../src/constants/zcashSend.ts';
+import { ZCASH_INSIGHT_API, ZCASH_NODE_RPC, ZCASH_ZECBLOCK_API } from '../src/constants/zcashSend.ts';
 import { LANG_CODES } from '../src/constants/i18n.ts';
 import { WC_RELAY_ORIGINS } from '../src/constants/walletConnect.ts';
 import { cosmosHostPermissions, hostPattern } from './hostPermissions.ts';
@@ -345,9 +345,10 @@ const CHAIN_RPC_HOST_PERMISSIONS = [
       // than by URL there.
       ...[...Object.values(NETWORKS), ...Object.values(TESTNETS)].flatMap((n) => (n?.balance ? sourceHosts(n.balance) : [])),
       // What a sender (`src/lib/send/`) reaches beyond a balance source: Zcash's node and its
-      // second coin list, Cardano's Ogmios pass-through, Hyperliquid's exchange host.
+      // other coin lists, Cardano's Ogmios pass-through, Hyperliquid's exchange host.
       ZCASH_NODE_RPC,
       ZCASH_INSIGHT_API,
+      ZCASH_ZECBLOCK_API,
       CARDANO_ENDPOINTS.mainnet.ogmios,
       CARDANO_ENDPOINTS.testnet.ogmios,
       HYPERCORE_API.mainnet,

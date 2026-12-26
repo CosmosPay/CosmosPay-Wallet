@@ -12,7 +12,9 @@
  *    are listed elsewhere.
  *  - The coins: Blockchair's address dashboard (the balance's source, `NETWORKS.zec.balance`),
  *    and, when Blockchair refuses (its per-IP 430 blacklist, seen on the probing IP that day), the
- *    Zelcore Insight explorer's `/addr/{a}/utxo` (`Access-Control-Allow-Origin: *`). Neither is
+ *    Zelcore Insight explorer's `/addr/{a}/utxo` (`Access-Control-Allow-Origin: *`), then
+ *    ZecBlock's `/addresses/{a}/utxos` (the same header on a GET; probed 2026-12-23), which lists
+ *    mined coins only and also stands in for the balance. None of them is
  *    trusted for anything: a v5 signature commits to every spent coin's amount and script
  *    (ZIP-244), so a list that lies yields a transaction no node accepts, never a different fee.
  */
@@ -25,6 +27,15 @@ export const ZCASH_BLOCKCHAIR_API = 'https://api.blockchair.com/zcash';
 
 /** The Insight API the coins are listed from when Blockchair will not answer. */
 export const ZCASH_INSIGHT_API = 'https://explorer.zec.zelcore.io/api';
+
+/**
+ * ZecBlock's API root: the balance when Blockchair will not answer, and the coins when Insight will
+ * not either. Its keyless allowance (600 requests a minute) is shared by every keyless client.
+ */
+export const ZCASH_ZECBLOCK_API = 'https://api.zecblock.com/v1';
+
+/** Coins per page of ZecBlock's list: the most it serves. */
+export const ZCASH_ZECBLOCK_PAGE_SIZE = 1000;
 
 /** One request to any of the above, end to end. */
 export const ZCASH_REQUEST_TIMEOUT_MS = 20_000;
