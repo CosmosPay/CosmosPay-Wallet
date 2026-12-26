@@ -2,6 +2,27 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.30.0] - 2026-12-26
+
+### Features
+- Read balance and coins from ZecBlock when the others refuse (6772164)
+
+### Bug Fixes
+- Add NU8 so ZEC sends work again (f7f9a19)
+- Clear the advisories that blocked the release (e389512)
+- Close sheets only with their X or Escape (ee60651)
+- Ask ZecBlock for the Zcash network only (f9c39b1)
+- Stop reading ZecBlock's coin list after 20 pages (9153b59)
+
+### Miscellaneous
+- Bump the minor-and-patch group with 11 updates (bc45420)
+
+### Documentation
+- Circle grant implementation plan (Arc + USDC) (6ea2960)
+
+### CI/CD
+- Build native binaries only on production releases (8044b9e)
+
 ## [1.29.2] - 2026-12-16
 
 ### Bug Fixes
