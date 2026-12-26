@@ -25,6 +25,14 @@ updates:
       # refuses a build whose major/minor differ, so a Tauri minor goes in by hand, both together.
       - dependency-name: '@tauri-apps/*'
         update-types: ['version-update:semver-minor', 'version-update:semver-major']
+      # The web server builds the wallet (deploy/update-wallet-web.sh) on a CPU without AVX2, where
+      # @astrojs/compiler-rs 0.5.3 dies with SIGILL, hence its override to 0.5.2. astro 7.5 needs
+      # ^0.6.0: raise both by hand, once that compiler has been seen to load on the server.
+      - dependency-name: 'astro'
+        update-types: ['version-update:semver-minor', 'version-update:semver-major']
+      # @reown/walletkit pins exact versions of these. Ahead of it, the bundle carries two copies of
+      # the SDK: they move by hand, together with walletkit.
+      - dependency-name: '@walletconnect/*'
 
   # Keep the GitHub Actions used by the workflows on their latest versions too.
   - package-ecosystem: github-actions

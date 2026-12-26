@@ -12,7 +12,9 @@
  *    are listed elsewhere.
  *  - The coins: Blockchair's address dashboard (the balance's source, `NETWORKS.zec.balance`),
  *    and, when Blockchair refuses (its per-IP 430 blacklist, seen on the probing IP that day), the
- *    Zelcore Insight explorer's `/addr/{a}/utxo` (`Access-Control-Allow-Origin: *`). Neither is
+ *    Zelcore Insight explorer's `/addr/{a}/utxo` (`Access-Control-Allow-Origin: *`), then
+ *    ZecBlock's `/addresses/{a}/utxos` (the same header on a GET; probed 2026-12-23), which lists
+ *    mined coins only and also stands in for the balance. None of them is
  *    trusted for anything: a v5 signature commits to every spent coin's amount and script
  *    (ZIP-244), so a list that lies yields a transaction no node accepts, never a different fee.
  */
@@ -25,6 +27,21 @@ export const ZCASH_BLOCKCHAIR_API = 'https://api.blockchair.com/zcash';
 
 /** The Insight API the coins are listed from when Blockchair will not answer. */
 export const ZCASH_INSIGHT_API = 'https://explorer.zec.zelcore.io/api';
+
+/**
+ * ZecBlock's API root: the balance when Blockchair will not answer, and the coins when Insight will
+ * not either. Its keyless allowance (600 requests a minute) is shared by every keyless client.
+ */
+export const ZCASH_ZECBLOCK_API = 'https://api.zecblock.com/v1';
+
+/** Coins per page of ZecBlock's list: the most it serves. */
+export const ZCASH_ZECBLOCK_PAGE_SIZE = 1000;
+
+/**
+ * Pages of ZecBlock's list read before giving up: 20,000 coins, far past what one transaction
+ * spends. Without it a server that always hands out a new cursor would hold a send open forever.
+ */
+export const ZCASH_ZECBLOCK_MAX_PAGES = 20;
 
 /** One request to any of the above, end to end. */
 export const ZCASH_REQUEST_TIMEOUT_MS = 20_000;
@@ -49,8 +66,8 @@ export interface ZcashUpgrade {
 /**
  * Every Mainnet upgrade since NU5, where version 5 transactions begin (ZIP-225), oldest first:
  * NU5 (ZIP-252), NU6 (ZIP-253), NU6.1 (ZIP-255), NU6.2 (ZIP-257), NU6.3 (ZIP-258), NU7 (ZIP-259,
- * scheduled by Zebra 7.0.0). The same numbers as Zebra's `network_upgrade.rs`/`constants.rs`.
- * Version 5 stays valid through all of them, NU7 included (only v4 ends there).
+ * scheduled by Zebra 7.0.0), NU8 (ZIP-280). The same numbers as Zebra's `network_upgrade.rs`/`constants.rs`.
+ * Version 5 stays valid through all of them, NU8 included (only v4 ends, at NU7).
  *
  * A signature commits to the branch id of the block it is mined in, so a send at a height past an
  * upgrade this table lacks would never be valid: the signer refuses when the node's
@@ -65,6 +82,7 @@ export const ZCASH_UPGRADES: readonly ZcashUpgrade[] = [
   { name: 'NU6.3', height: 3_428_143, branchId: 0x37a5165b, expiryDelta: 40 },
   // Blocks every 25 s instead of 75 s: ZIP-218 triples the default delta to keep ~50 minutes.
   { name: 'NU7', height: 3_543_405, branchId: 0x77190ad9, expiryDelta: 120 },
+  { name: 'NU8', height: 3_685_000, branchId: 0x42e13092, expiryDelta: 120 },
 ];
 
 /**

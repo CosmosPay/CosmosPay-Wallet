@@ -1,8 +1,13 @@
 name: CI
 
 # Build + typecheck + browser tests on every push and PR. Produces the two deploy-ready
-# web artifacts (dist/web/ for web+native, dist/extension/ for MV3 browsers) and, through
-# the reusable native workflow, the desktop and phone binaries that embed dist/web/.
+# web artifacts (dist/web/ for web+native, dist/extension/ for MV3 browsers).
+#
+# NO DESKTOP OR PHONE BINARIES HERE. They are built only by a production release
+# (release-extension.yml on `main`), or on demand by running native.yml by hand. Building
+# them on every push and PR made Gradle download its whole dependency tree each time, and
+# Maven Central answered the shared runners with 429 Too Many Requests, which turned
+# unrelated changes red.
 on:
   push:
     branches: [main, dev]
@@ -75,10 +80,11 @@ jobs:
 
       # The Rust half, on the one runner that is already warm.
       #
-      # `native.yml` builds the real bundles, but its desktop matrix is gated to non-PR runs
-      # (three runners, one of them macOS) — so without this a PR could break
-      # src-tauri/ and nothing would say so until it merged. `cargo check` is minutes rather
-      # than tens of them, and it covers the desktop half of the wallet's own plugin.
+      # `native.yml` builds the real bundles, but only for a production release, so without
+      # this a PR could break src-tauri/ and nothing would say so until that release.
+      # `cargo check` bundles nothing and never touches Gradle or Maven, and it covers the
+      # desktop half of the wallet's own plugin. The Kotlin and Swift halves are compiled only
+      # by native.yml: run it by hand on a branch that changes them.
       - name: Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -154,36 +160,3 @@ jobs:
         run: npm run test:responsive
         env:
           E2E_URL: http://127.0.0.1:4321
-
-  # Installable binaries. A debug APK on every push and PR; the desktop bundles and an
-  # unsigned iOS build on non-PR runs. Definition in .github/workflows/native.yml, shared
-  # with the release pipeline.
-  #
-  # Not `needs: build` on purpose. The Android job compiles the whole native project — that
-  # is a different failure surface from `astro check`, and gating it behind the web build
-  # would only delay the one signal nobody else produces. Both jobs run npm ci and the web
-  # build anyway; they are parallel, not sequential.
-  #
-  # EVERY PLATFORM BUILDS ON EVERY RUN, pull requests included. This used to skip desktop and
-  # iOS on PRs to save runner minutes — the desktop matrix is three runners, iOS is a fourth,
-  # and a macOS runner bills at ten times a Linux one.
-  #
-  # The saving was not free, and the bill came due: iOS had NEVER completed a build here, so
-  # `-configuration Release` matching none of cargo-mobile2's lower-case configuration names
-  # sat undiscovered until it broke a push to `dev`, and `native:perms` was called by a name
-  # package.json did not define. Both were merged by green PRs. A check that only runs after
-  # merge does not gate anything; it just moves the failure onto whoever pushes next.
-  #
-  # So the trade is deliberate and the other way round now: minutes on every PR, in exchange
-  # for the branch protection actually meaning the binaries build. If the cost has to come
-  # down again, narrow the MATRIX (one desktop OS on PRs, all three on push) rather than
-  # switching a platform off entirely — partial coverage beats none.
-  native:
-    name: Native binaries
-    permissions:
-      contents: read # artifacts only; nothing here uploads to a release
-    uses: ./.github/workflows/native.yml
-    with:
-      desktop: true
-      ios: true
-    secrets: inherit
