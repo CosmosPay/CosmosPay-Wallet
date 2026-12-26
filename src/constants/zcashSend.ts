@@ -37,6 +37,12 @@ export const ZCASH_ZECBLOCK_API = 'https://api.zecblock.com/v1';
 /** Coins per page of ZecBlock's list: the most it serves. */
 export const ZCASH_ZECBLOCK_PAGE_SIZE = 1000;
 
+/**
+ * Pages of ZecBlock's list read before giving up: 20,000 coins, far past what one transaction
+ * spends. Without it a server that always hands out a new cursor would hold a send open forever.
+ */
+export const ZCASH_ZECBLOCK_MAX_PAGES = 20;
+
 /** One request to any of the above, end to end. */
 export const ZCASH_REQUEST_TIMEOUT_MS = 20_000;
 
@@ -60,8 +66,8 @@ export interface ZcashUpgrade {
 /**
  * Every Mainnet upgrade since NU5, where version 5 transactions begin (ZIP-225), oldest first:
  * NU5 (ZIP-252), NU6 (ZIP-253), NU6.1 (ZIP-255), NU6.2 (ZIP-257), NU6.3 (ZIP-258), NU7 (ZIP-259,
- * scheduled by Zebra 7.0.0). The same numbers as Zebra's `network_upgrade.rs`/`constants.rs`.
- * Version 5 stays valid through all of them, NU7 included (only v4 ends there).
+ * scheduled by Zebra 7.0.0), NU8 (ZIP-280). The same numbers as Zebra's `network_upgrade.rs`/`constants.rs`.
+ * Version 5 stays valid through all of them, NU8 included (only v4 ends, at NU7).
  *
  * A signature commits to the branch id of the block it is mined in, so a send at a height past an
  * upgrade this table lacks would never be valid: the signer refuses when the node's

@@ -42,6 +42,7 @@ import {
   ZCASH_V5_HEADER,
   ZCASH_V5_VERSION_GROUP_ID,
   ZCASH_ZECBLOCK_API,
+  ZCASH_ZECBLOCK_MAX_PAGES,
   ZCASH_ZECBLOCK_PAGE_SIZE,
   ZEC_P2SH_VERSION,
   ZIP317_GRACE_ACTIONS,
@@ -532,6 +533,7 @@ async function zecblockCoins(address: string): Promise<ZcashCoin[]> {
     // A list cut short is not the list: a cursor missing or already followed is an error.
     if (typeof next !== 'string' || next === '' || pages.has(next)) throw new Error('ZecBlock: unexpected page');
     pages.add(next);
+    if (pages.size >= ZCASH_ZECBLOCK_MAX_PAGES) throw new Error('ZecBlock: too many pages');
     cursor = next;
   }
 }

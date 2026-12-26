@@ -30,7 +30,7 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from 'bip39';
 import { DEBUG_WALLET_PHRASE } from '@/constants/debug';
 import { DERIVATION_PATHS, NETWORKS } from '@/constants/networks';
-import { ZCASH_BLOCKCHAIR_API, ZCASH_GENESIS_HASH, ZCASH_INSIGHT_API, ZCASH_NODE_RPC, ZCASH_UPGRADES, ZCASH_ZECBLOCK_API } from '@/constants/zcashSend';
+import { ZCASH_BLOCKCHAIR_API, ZCASH_GENESIS_HASH, ZCASH_INSIGHT_API, ZCASH_NODE_RPC, ZCASH_UPGRADES, ZCASH_ZECBLOCK_API, ZCASH_ZECBLOCK_MAX_PAGES } from '@/constants/zcashSend';
 import { p2pkhAddress, ZEC_P2PKH_VERSION } from '@/lib/addresses/utxo';
 import type { FamilyTransfer } from '@/lib/send/types';
 import {
@@ -661,6 +661,17 @@ test('a ZecBlock answer that is not the whole list is an error, never fewer coin
     assert.match(String(await refusal(sendZcash(transfer()))), message);
     assert.deepEqual(sent, []);
   }
+});
+
+test('a ZecBlock list that never ends is given up on after its page limit', async () => {
+  let page = 0;
+  const { calls, sent } = services({
+    blockchair: { status: 430, body: null },
+    zecblock: () => ({ body: zecblockPage([zecblockCoin({ vout: page })], `next_${++page}`) }),
+  });
+  assert.match(String(await refusal(sendZcash(transfer()))), /ZecBlock: too many pages$/);
+  assert.equal(calls.filter((c) => c === 'zecblock').length, ZCASH_ZECBLOCK_MAX_PAGES);
+  assert.deepEqual(sent, []);
 });
 
 test('refused before any request: not Mainnet, not a recipient, not ZEC, a memo, dust', async () => {
