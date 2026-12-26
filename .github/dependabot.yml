@@ -33,6 +33,10 @@ updates:
       # @reown/walletkit pins exact versions of these. Ahead of it, the bundle carries two copies of
       # the SDK: they move by hand, together with walletkit.
       - dependency-name: '@walletconnect/*'
+      # @astrojs/check, the type check CI runs, accepts TypeScript 5 or 6 only: with 7, `npm ci`
+      # stops on the peer conflict. Drop this rule once it accepts 7.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
 
   # Keep the GitHub Actions used by the workflows on their latest versions too.
   - package-ecosystem: github-actions

@@ -93,6 +93,14 @@
     "axios": "^1.23.0",
     "es-toolkit": "^1.54.0",
     "css-select": "^7.0.0",
-    "domutils": "^4.1.2"
+    "domutils": "^4.1.2",
+    "@scure/bip32@^2.5.0": {
+      "@noble/curves": "$@noble/curves",
+      "@noble/hashes": "$@noble/hashes"
+    },
+    "@scure/starknet@^2.5.0": {
+      "@noble/curves": "$@noble/curves",
+      "@noble/hashes": "$@noble/hashes"
+    }
   }
 }
