@@ -2,15 +2,14 @@ name: Native builds
 
 # The one place that turns this repo into installable binaries.
 #
-# It is a REUSABLE workflow (`workflow_call`), not a standalone one, because the same jobs
-# are wanted from two very different places and duplicating them is how one pipeline ends
-# up being the only one that never runs a given check:
+# It runs for PRODUCTION only: .github/workflows/release-extension.yml calls it
+# (`workflow_call`) once per published release, stamped with the version that release bumped
+# to, and attaches the result to the GitHub Release itself. Pushes to `dev` and pull requests
+# never build binaries; ci.yml says why.
 #
-#   * .github/workflows/ci.yml — every push and PR, unsigned/debug, artifacts only.
-#   * .github/workflows/release-extension.yml — once per published release, stamped with
-#     the version that release bumped to, and attached to the GitHub Release itself.
-#
-# `workflow_dispatch` is kept so a binary can still be produced on demand from any branch.
+# `workflow_dispatch` is kept so a binary can still be produced on demand from any branch
+# (artifacts only). Use it before merging a change to the Kotlin or Swift code:
+#   gh workflow run native.yml --ref <branch>
 #
 # What comes out:
 #   Desktop — Windows (NSIS + MSI), macOS (.dmg) and Linux (AppImage + .deb + .rpm), all
@@ -94,6 +93,15 @@ on:
         required: false
         default: true
   workflow_dispatch:
+    inputs:
+      desktop:
+        description: 'Build the desktop bundles (three runners, one per OS).'
+        type: boolean
+        default: true
+      ios:
+        description: 'Also build iOS (macOS runner).'
+        type: boolean
+        default: true
 
 # The version is a single source of truth: src-tauri/tauri.conf.json reads it from
 # package.json, so stamping a release is `npm version` and nothing else. There is no

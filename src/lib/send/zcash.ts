@@ -41,6 +41,9 @@ import {
   ZCASH_UPGRADES,
   ZCASH_V5_HEADER,
   ZCASH_V5_VERSION_GROUP_ID,
+  ZCASH_ZECBLOCK_API,
+  ZCASH_ZECBLOCK_MAX_PAGES,
+  ZCASH_ZECBLOCK_PAGE_SIZE,
   ZEC_P2SH_VERSION,
   ZIP317_GRACE_ACTIONS,
   ZIP317_MARGINAL_FEE,
@@ -497,22 +500,62 @@ async function insightCoins(address: string): Promise<ZcashCoin[]> {
   return coins;
 }
 
+/** A positive amount written as a decimal string of zatoshis, as ZecBlock writes every amount. */
+const zatString = (v: unknown): bigint | null => (typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) ? BigInt(v) : null);
+
+/**
+ * ZecBlock's `/addresses/{a}/utxos`, every page of it. It lists mined coins only: one a pending
+ * transaction already spends is still there, and the node refuses the send that picks it. It
+ * flags coinbase outputs, which are held back until mature.
+ */
+async function zecblockCoins(address: string): Promise<ZcashCoin[]> {
+  const coins: ZcashCoin[] = [];
+  const pages = new Set<string>();
+  let cursor: string | null = null;
+  for (;;) {
+    const query = `limit=${ZCASH_ZECBLOCK_PAGE_SIZE}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+    const { status, body } = await fetchJson('ZecBlock', `${ZCASH_ZECBLOCK_API}/addresses/${encodeURIComponent(address)}/utxos?${query}`);
+    if (status === 429) throw new Error('ZecBlock: rate limited');
+    const data = isObject(body) ? body.data : null;
+    const pagination = isObject(data) ? data.pagination : null;
+    if (status !== 200 || !isObject(data) || !Array.isArray(data.utxos) || !isObject(pagination)) throw new Error(`ZecBlock: unexpected answer (HTTP ${status})`);
+    if (data.address !== address) throw new Error('ZecBlock: the coins of another address');
+    for (const u of data.utxos) {
+      const value = isObject(u) ? zatString(u.valueZat) : null;
+      if (!isObject(u) || typeof u.txid !== 'string' || !TXID.test(u.txid) || !isIndex(u.vout) || value === null || !isHeight(u.confirmations) || typeof u.coinbase !== 'boolean') {
+        throw new Error('ZecBlock: unexpected coin');
+      }
+      if (u.coinbase && u.confirmations < ZCASH_COINBASE_MATURITY) continue;
+      coins.push({ txid: u.txid.toLowerCase(), index: u.vout, value, confirmed: u.confirmations > 0 });
+    }
+    const next: unknown = pagination.nextCursor;
+    if (next === null && pagination.hasNext === false) return coins;
+    // A list cut short is not the list: a cursor missing or already followed is an error.
+    if (typeof next !== 'string' || next === '' || pages.has(next)) throw new Error('ZecBlock: unexpected page');
+    pages.add(next);
+    if (pages.size >= ZCASH_ZECBLOCK_MAX_PAGES) throw new Error('ZecBlock: too many pages');
+    cursor = next;
+  }
+}
+
 /**
  * Our address's coins: Blockchair's list, or Insight's when Blockchair refuses (its keyless API
- * blacklists an IP for the day after a handful of requests). Either may be wrong without harm —
- * see the header — so neither is cross-checked; a coin listed twice is spent once.
+ * blacklists an IP for the day after a handful of requests), or ZecBlock's when neither answers.
+ * Any may be wrong without harm — see the header — so none is cross-checked; a coin listed twice
+ * is spent once.
  */
 async function listCoins(address: string): Promise<ZcashCoin[]> {
-  let coins: ZcashCoin[];
-  try {
-    coins = await blockchairCoins(address);
-  } catch (first) {
+  let coins: ZcashCoin[] | null = null;
+  const refusals: string[] = [];
+  for (const list of [blockchairCoins, insightCoins, zecblockCoins]) {
     try {
-      coins = await insightCoins(address);
-    } catch (second) {
-      throw new Error(`Zcash coins: ${(first as Error).message}; ${(second as Error).message}`);
+      coins = await list(address);
+      break;
+    } catch (e) {
+      refusals.push((e as Error).message);
     }
   }
+  if (!coins) throw new Error(`Zcash coins: ${refusals.join('; ')}`);
   const seen = new Set<string>();
   return coins.filter((c) => {
     const key = `${c.txid}:${c.index}`;

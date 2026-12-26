@@ -372,6 +372,35 @@ test('Blockchair: its 430 block is a rate limit, and an empty `data` is not a ze
   await fails(readNetworkBalances('zec', BCH), 'shape', BCH);
 });
 
+// ZecBlock's answer for a burn address, probed on 2026-12-23 (trimmed to one coin, as `limit=1` asks).
+const ZEC = 't1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs';
+const ZECBLOCK = `{"data":{"address":"${ZEC}","basis":"confirmed","snapshotHeight":3706016,"snapshotHash":"0000000000a3c05def02ef021f8a8b535d33bf1db7524a31ba9752426b140548","totalCount":68,"totalValueZat":"22062322","utxos":[{"txid":"0142e2dded21fa0c823d8d4b17cf635845136879fe78a08f5afb51469450bbee","vout":0,"valueZat":"3000","height":3538163,"confirmations":167854,"coinbase":false,"scriptPubKey":"76a914000000000000000000000000000000000000000088ac","scriptPubKeySource":"stored"}],"pagination":{"limit":1,"hasNext":true,"nextCursor":"eyJ2IjoyfQ"}},"meta":{"network":"mainnet"}}`;
+const orBlocked = (zecblock: Answer) => (call: Call) => (call.url.startsWith('https://api.blockchair.com/') ? { status: 430, body: '{"data":null}' } : zecblock);
+
+test('Zcash: ZecBlock answers for Blockchair with data.totalValueZat, and is not asked otherwise', async () => {
+  let calls = stub(orBlocked({ body: ZECBLOCK }));
+  assert.deepEqual(await readNetworkBalances('zec', ZEC), { native: 22062322n });
+  assert.deepEqual(calls.map((c) => c.url), [
+    `https://api.blockchair.com/zcash/dashboards/address/${ZEC}`,
+    `https://api.zecblock.com/v1/addresses/${ZEC}/utxos?limit=1`,
+  ]);
+  calls = stub(() => ({ body: blockchair(ZEC, 5) }));
+  assert.deepEqual(await readNetworkBalances('zec', ZEC), { native: 5n });
+  assert.equal(calls.length, 1);
+});
+
+test('Zcash: with ZecBlock failing too the balance is unknown, for Blockchair\'s reason', async () => {
+  for (const zecblock of [
+    { status: 503, body: '{"status":503}' },
+    { body: '{"data":{}}' },
+    { body: ZECBLOCK.replace('"22062322"', '"0.22062322"') },
+    { body: ZECBLOCK.replace(ZEC, 't1Lwh5NsBLGtcBNA5yLiRp6R4LYc5ZUnwgK') },
+  ]) {
+    stub(orBlocked(zecblock));
+    await fails(readNetworkBalances('zec', ZEC), 'rate-limited', ZEC);
+  }
+});
+
 /* ---------------------------------------------------------------------- XRPL */
 
 test('XRPL: Balance in drops; an account nobody funded is a known zero', async () => {
