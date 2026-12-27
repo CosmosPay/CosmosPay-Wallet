@@ -2,6 +2,18 @@
 
 All notable changes to Cosmos Pay are documented here.
 Generated from [Conventional Commits](https://www.conventionalcommits.org) by [git-cliff](https://git-cliff.org).
+## [1.30.1] - 2026-12-27
+
+### Bug Fixes
+- Native libraries with known advisories (6b91c9b)
+
+### Miscellaneous
+- Bump the minor-and-patch group across 1 directory with 2 updates (f4c12dc)
+
+### Dependencies
+- Keep one copy of noble, and hold TypeScript at 6 (da1fff9)
+- Move to Astro 7.5 (9f27861)
+
 ## [1.30.0] - 2026-12-26
 
 ### Features
